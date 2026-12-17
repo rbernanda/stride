@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><link rel="icon" href="data:," /><title>Stride • Run to music</title>
+  <link rel="stylesheet" href="/style.css" />
+  <header>
+    <b class="logo"><i></i>Stride</b><button id="account">Connect COROS</button>
+  </header>
+  <main>
+    <aside>
+      <h2>Training sessions</h2>
+      <p id="source" class="hint">Sample runs</p>
+      <div id="range" hidden>
+        <small>30 days ending</small> <input id="end" type="date" aria-label="Last date" /><button
+          id="sync"
+        >
+          Load runs
+        </button>
+      </div>
+      <div id="runs"></div>
+      <button id="upload">Import runs · JSON</button
+      ><input type="file" id="file" accept=".json" hidden />
+      <p class="hint">
+        Connect your account to load runs, or try a sample. Music renders in this browser.
+      </p>
+      <details>
+        <summary>Data & privacy</summary>
+        <p class="hint">
+          Sign in on COROS. This app reads run summaries and laps. The server keeps the token in
+          memory for this browser session, with an hour of inactivity before expiry. Disconnect to
+          clear it locally. Imported files stay in this tab. Downloads contain audio only.
+        </p>
+      </details>
+    </aside>
+    <section>
+      <p id="notice" role="alert"></p>
+      <div id="studio">
+        <div class="hero panel">
+          <small id="date"></small>
+          <h1 id="name"></h1>
+          <p id="total"></p>
+          <div id="chart" aria-label="Laps by heart rate"></div>
+          <div class="line">
+            <div class="tools">
+              <button id="main">Main efforts</button><button id="all">All laps</button
+              ><button id="none">Clear</button>
+            </div>
+            <small id="count"></small>
+          </div>
+        </div>
+        <details id="trim" hidden>
+          <summary>Choose an exact time range</summary>
+          <p class="hint" id="span"></p>
+          <div class="tools">
+            <label>From <input id="from" value="0:00" /></label><label>To <input id="to" /></label
+            ><button id="apply">Use range</button><button id="restore">Recorded laps</button>
+          </div>
+        </details>
+        <details id="segments">
+          <summary>Review laps and adjust selection</summary>
+          <p class="hint">
+            Height shows average heart rate. Click any bar or tick a lap to include it. Main efforts
+            selects work laps before the cool-down. Unclassified runs start with all laps selected.
+          </p>
+          <div id="details"></div>
+        </details>
+        <div class="panel">
+          <h2>Choose your sound</h2>
+          <div id="prefs" class="settings"></div>
+          <footer>
+            <div>
+              <b id="estimate"></b>
+              <div id="info" class="hint"></div>
+            </div>
+            <button id="generate">Generate song</button>
+          </footer>
+          <p id="progress" class="hint" role="status"></p>
+        </div>
+        <div class="panel" id="player" hidden>
+          <div class="line">
+            <h2 id="track"></h2>
+            <a id="download">Download WAV</a>
+          </div>
+          <audio controls id="audio"></audio>
+          <div id="jump"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</html>

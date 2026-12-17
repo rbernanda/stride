@@ -1,0 +1,19 @@
+{
+  "name": "stride-run-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node --watch src/server/index.js",
+    "start": "node src/server/index.js",
+    "test": "node --test",
+    "format": "prettier --write .",
+    "check": "prettier --check . && node --check src/client/app.js && node --check src/client/music.js && node --test"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
+  }
+}
