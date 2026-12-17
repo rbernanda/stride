@@ -16,3 +16,8 @@ playwright-report/
 *.zip
 export.xml
 *.fit.gz
+
+.pnpm-store/
+*.har
+*.pem
+*.key

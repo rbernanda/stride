@@ -1,22 +1,36 @@
+import { z } from 'zod'
 import http from 'node:http'
 import { randomBytes, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { trust, provider, setup, tool, records, laps } from './coros.js'
+import {
+  windowLaps,
+  Unauthorized,
+  type Session,
+  type Config,
+  trust,
+  provider,
+  setup,
+  tool,
+  records,
+  laps,
+} from './coros.js'
 export function createServer() {
-  const sessions = new Map(),
+  const sessions = new Map<string, Session>(),
     rand = () => randomBytes(32).toString('base64url')
-  let registration
+  let registration: Config | undefined
   const cleanup = setInterval(() => {
     for (const [key, s] of sessions) if (Date.now() - s.at > 3600000) sessions.delete(key)
   }, 60000).unref()
   const server = http.createServer(async (req, res) => {
-    const home = 'http://127.0.0.1:' + server.address().port,
+    const address = server.address()
+    if (!address || typeof address === 'string') return res.end()
+    const home = 'http://127.0.0.1:' + address.port,
       redirect_uri = home + '/callback'
-    const json = (obj, status = 200) => {
+    const json = (obj: unknown, status = 200) => {
       res.writeHead(status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(obj))
     }
-    const go = (url) => {
+    const go = (url: string) => {
       res.writeHead(302, { location: url })
       res.end()
     }
@@ -24,23 +38,30 @@ export function createServer() {
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     )
     if (
       req.headers.host !== new URL(home).host ||
       (req.headers.origin && req.headers.origin !== home)
     )
       return json({}, 403)
-    const { pathname: p, searchParams: q } = new URL(req.url, home)
-    let key = req.headers.cookie?.match(/(?:^|; )stride=([\w-]+)/)?.[1],
-      s = sessions.get(key)
+    let url: URL
+    try {
+      url = new URL(req.url ?? '/', home)
+    } catch {
+      return json({}, 400)
+    }
+    const { pathname: p, searchParams: q } = url
+    if (p !== '/connect' && p !== '/logout' && req.method !== 'GET') return json({}, 405)
+    let key = req.headers.cookie?.match(/(?:^|; )stride=([\w-]+)/)?.[1] ?? '',
+      s = key ? sessions.get(key) : undefined
     if (s && Date.now() - s.at > 3600000) {
       sessions.delete(key)
-      s = null
+      s = undefined
     }
     if (!s) {
       key = rand()
-      s = { n: 0 }
+      s = { n: 0, at: Date.now() }
       sessions.set(key, s)
       res.setHeader('Set-Cookie', 'stride=' + key + '; Path=/; HttpOnly; SameSite=Lax')
     }
@@ -66,6 +87,9 @@ export function createServer() {
       }
       if (p === '/callback') {
         if (
+          !s.config ||
+          !s.verifier ||
+          !s.started ||
           !s.state ||
           s.state !== q.get('state') ||
           Date.now() - s.started > 600000 ||
@@ -81,7 +105,7 @@ export function createServer() {
               grant_type: 'authorization_code',
               client_id: id,
               redirect_uri,
-              code: q.get('code'),
+              code: q.get('code')!,
               code_verifier: s.verifier,
               resource,
             }),
@@ -89,7 +113,8 @@ export function createServer() {
         ).json()
         if (!token.access_token) throw Error('Missing access token')
         delete s.verifier
-        s.token = token.access_token
+        s.token = z.string().min(1).parse(token.access_token)
+        delete s.list
         s.protocol = s.sid = null
         return go('/')
       }
@@ -101,9 +126,11 @@ export function createServer() {
       if (p === '/runs' || p === '/laps' || p === '/window') {
         if (!s.token) return json({ error: 'Connect COROS again to load runs.' }, 401)
         if (p === '/runs') {
+          if (!z.iso.date().safeParse(q.get('end')).success)
+            return json({ error: 'Choose a valid end date.' }, 400)
           const end = new Date(q.get('end') + 'T12:00:00Z'),
             start = new Date(+end - 29 * 86400000)
-          const fmt = (d) => d.toISOString().slice(0, 10).replaceAll('-', '')
+          const fmt = (d: Date) => d.toISOString().slice(0, 10).replaceAll('-', '')
           const runs = records(
             await tool(s, 'querySportRecords', {
               startDate: fmt(start),
@@ -124,34 +151,25 @@ export function createServer() {
             })),
           )
         }
-        const run = s.list?.get(q.get('index'))
-        if (!run) throw Error('Reload your run list.')
+        const run = s.list?.get(q.get('index') ?? '')
+        if (!run) return json({ error: 'Reload your run list.' }, 404)
         if (p === '/window') {
           const lo = Number(q.get('from')),
             hi = Number(q.get('to'))
           if (
+            !q.get('from') ||
             !Number.isInteger(lo) ||
             !Number.isInteger(hi) ||
             !(lo >= 0 && hi > lo && hi <= run.end - run.start)
           )
-            throw Error('Use a time range within this run.')
+            return json({ error: 'Use a time range within this run.' }, 400)
           const data = await tool(s, 'queryCustomActivityLapData', {
             labelId: run.labelId,
             sportType: run.sportType,
             startTimestamp: run.start + lo,
             endTimestamp: run.start + hi,
           })
-          if (!data.laps?.length) throw Error('No data in this range.')
-          return json(
-            data.laps.map((l) => [
-              l.distance / 1000 || 0,
-              l.time,
-              l.avgHr,
-              l.avgCadence,
-              l.avgPower,
-              0,
-            ]),
-          )
+          return json(windowLaps(data))
         }
         return json(
           laps(
@@ -163,18 +181,32 @@ export function createServer() {
         )
       }
       if (p === '/') res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      else if (p === '/THIRD_PARTY_NOTICES.txt')
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
       else if (p === '/style.css') res.setHeader('Content-Type', 'text/css')
-      else if (/^\/(app|music|arrangement|render)\.js$/.test(p))
+      else if (/^\/(app|music|chunk-[A-Z0-9]+|imports-[A-Z0-9]+|fit-parser-[A-Z0-9]+)\.js$/.test(p))
         res.setHeader('Content-Type', 'text/javascript')
-      else if (/^\/(hey|run|go|push|move|fast)\.wav$/.test(p))
-        res.setHeader('Content-Type', 'audio/wav')
       else return json({}, 404)
       res.end(
-        await readFile(new URL('../client' + (p === '/' ? '/index.html' : p), import.meta.url)),
+        await readFile(new URL(p === '/' ? '../client/index.html' : '../web' + p, import.meta.url)),
       )
     } catch (e) {
       if (p === '/callback') return go('/?error=auth')
-      json({ error: e.message }, 502)
+      if (e instanceof Unauthorized) {
+        sessions.delete(key)
+        return json({ error: 'Reconnect COROS to load runs.' }, 401)
+      }
+      json(
+        {
+          error:
+            e instanceof z.ZodError
+              ? 'Unexpected COROS data. Try importing a file.'
+              : e instanceof Error
+                ? e.message
+                : 'COROS request failed.',
+        },
+        502,
+      )
     }
   })
 

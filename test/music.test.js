@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validate, arrange, mainEfforts } from '../src/client/arrangement.js'
-import { render } from '../src/client/render.js'
+import { validate, arrange, mainEfforts } from '../dist/client/arrangement.js'
+import { render } from '../dist/client/render.js'
 const lap = (mode) => [1, 300, 152, 180, 170, mode]
 const intervals = [4, 3, 2, 3, 2, 3, 5, 2].map(lap)
 const settings = { genre: 0, energy: 0, timing: 0, voice: 1, bass: 1, length: 1 }
@@ -47,4 +47,33 @@ test('offline synthesis produces reproducible, audible stereo PCM', () => {
   assert.equal(wav.length, 44 + 4 * 32000 * 4)
   assert.ok(wav.subarray(44).some((x) => x))
   assert.deepEqual(wav, Buffer.from(render(plan, [])))
+})
+test('one beat per lap cannot exhaust render memory', () => {
+  const rows = validate(Array(600).fill([1, 300, 120, 40, 110, 0]))
+  const plan = arrange(rows, mainEfforts(rows), { ...settings, timing: 1 })
+  assert.equal(plan.duration, 902)
+  assert.equal(plan.tooLong, true)
+  assert.throws(() => render(plan, []), /fewer laps/)
+})
+test('invalid mode and missing fields fail at import', async () => {
+  const { sessions } = await import('../dist/client/model.js')
+  assert.throws(() => validate([[1, 300, null, null, null, null]]))
+  assert.throws(() => validate([[1, 300, null, null, null, 1.5]]))
+  for (const meta of [{ date: '2026-01-01' }, { name: 'Run', date: '2026-02-30' }]) {
+    assert.equal(sessions.safeParse([{ ...meta, laps: [lap(2)] }]).success, false)
+  }
+})
+test('AI output is restricted to supported menu choices', async () => {
+  const { parseMix, suggest } = await import('../dist/client/ai.js')
+  assert.throws(() => parseMix('{"genre":"invalid","energy":"Steady","bass":"Light"}'))
+  await assert.rejects(
+    suggest(
+      'http://example.org/v1',
+      'test',
+      'test',
+      arrange([lap(2)], [true], settings),
+      new AbortController().signal,
+    ),
+    /HTTPS/,
+  )
 })

@@ -1,28 +1,16 @@
-export function validate(laps) {
-  if (
-    !Array.isArray(laps) ||
-    !laps.length ||
-    laps.length > 600 ||
-    laps.some(
-      (a) =>
-        !Array.isArray(a) ||
-        a.length !== 6 ||
-        !Number.isFinite(a[0]) ||
-        !(a[1] > 0) ||
-        a[1] > 86400 ||
-        a.some((v) => v != null && (!Number.isFinite(v) || v < 0 || v > 999999)),
-    )
-  )
-    throw Error('Invalid laps. Use Stride JSON with 1–600 laps per run.')
-  return laps
+import { lapSchema, maxDuration, type Lap, type Settings } from './model.js'
+export function validate(laps: unknown): Lap[] {
+  const checked = lapSchema.array().min(1).max(600).safeParse(laps)
+  if (!checked.success) throw Error('Invalid laps. Use 1–600 valid laps per run.')
+  return checked.data
 }
-export function mainEfforts(laps) {
+export function mainEfforts(laps: Lap[]) {
   const end = laps.findIndex((a) => a[5] === 5)
   const chosen = laps.map((l, i) => l[5] === 2 && (end < 0 || i < end))
   if (!chosen.some(Boolean)) chosen.fill(true)
   return chosen
 }
-export function arrange(laps, chosen, p) {
+export function arrange(laps: Lap[], chosen: boolean[], p: Settings) {
   const parts = laps
     .map(([km, sec, hr, spm, power], i) => {
       const base = [145, 172, 124, 104, 76][p.genre]
@@ -40,7 +28,7 @@ export function arrange(laps, chosen, p) {
           ),
         ),
       )
-      return { i, sec, km, hr, spm, power, tempo }
+      return { i, sec, km, hr, spm, power, tempo, start: 0, duration: 0 }
     })
     .filter((x) => chosen[x.i])
   const sum = parts.reduce((n, x) => n + x.sec, 0),
@@ -59,5 +47,5 @@ export function arrange(laps, chosen, p) {
     weight -= x.sec
     t += x.duration
   }
-  return { ...p, parts, sum, duration: t + 2 }
+  return { ...p, parts, sum, duration: t + 2, tooLong: t + 2 > maxDuration }
 }

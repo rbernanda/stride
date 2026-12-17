@@ -1,14 +1,19 @@
+import type { arrange } from './arrangement.js'
+import { maxDuration } from './model.js'
+export type Plan = ReturnType<typeof arrange>
 // Render each selected lap in order. All synthesis happens in a dedicated browser worker.
-export function render(p, voices, progress = () => {}) {
+export function render(p: Plan, voices: Int16Array[], progress: (text: string) => void = () => {}) {
+  if (!(p.duration > 2 && p.duration <= maxDuration))
+    throw Error('Select fewer laps to fit the five-minute render limit.')
   const S = 32000,
     N = Math.ceil(S * p.duration),
     L = new Float32Array(N),
     R = new Float32Array(N)
   const { sin, exp, PI, tanh, min, max } = Math,
     tau = 2 * PI,
-    hz = (m) => 440 * 2 ** ((m - 69) / 12)
-  let seed = 37447,
-    rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2147483648 - 1
+    hz = (m: number) => 440 * 2 ** ((m - 69) / 12)
+  let seed = 37447
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2147483648 - 1
   const samples = voices.map((x) => {
     let i = 0,
       j = x.length - 1,
@@ -18,7 +23,12 @@ export function render(p, voices, progress = () => {}) {
     while (j > i && Math.abs(x[j]) < peak * 0.025) j--
     return Float32Array.from(x.slice(max(0, i - 250), j + 130), (v) => tanh((2.7 * v) / peak))
   })
-  function sound(start, d, pan, fn) {
+  function sound(
+    start: number,
+    d: number,
+    pan: number,
+    fn: (t: number, r: number, k: number) => number,
+  ) {
     const a = Math.round(start * S),
       n = min(N - a, Math.floor(d * S))
     for (let k = 0; k < n; k++) {
@@ -31,7 +41,7 @@ export function render(p, voices, progress = () => {}) {
     E = [1, 0.78, 0.53][p.energy],
     amp = [0.46, 0.35, 0.25][p.bass]
   let bar = 0
-  function kick(s, v) {
+  function kick(s: number, v: number) {
     sound(
       s,
       0.4,
@@ -42,7 +52,7 @@ export function render(p, voices, progress = () => {}) {
           0.14 * rand() * exp(-250 * t)),
     )
   }
-  function clap(s, v) {
+  function clap(s: number, v: number) {
     for (const delay of [0, 0.014, 0.026])
       sound(
         s + delay,
@@ -51,7 +61,7 @@ export function render(p, voices, progress = () => {}) {
         (t) => v * (delay ? 0.12 : 0.32) * (rand() + 0.5 * sin(tau * 185 * t)) * exp(-21 * t),
       )
   }
-  function hat(s, v, pan, d = 0.021) {
+  function hat(s: number, v: number, pan: number, d = 0.021) {
     let last = 0
     sound(s, 0.18, pan, (t) => {
       const a = rand(),
@@ -60,7 +70,7 @@ export function render(p, voices, progress = () => {}) {
       return v * y * exp(-t / d)
     })
   }
-  function note(s, m, d, v, pan, pad = false) {
+  function note(s: number, m: number, d: number, v: number, pan: number, pad = false) {
     const w = tau * hz(m)
     sound(s, d, pan, (t, r) => {
       const q = w * t
@@ -77,7 +87,7 @@ export function render(p, voices, progress = () => {}) {
       speed = x.km ? min(1.35, max(0.6, (340 * x.km) / x.sec)) : 1
     const pitch = Math.round(max(-6, min(6, ((x.hr || 155) - 155) / 3)))
     const stop = x.start + x.duration
-    function vox(s, i, shift, len, volume) {
+    function vox(s: number, i: number, shift: number, len: number, volume: number) {
       if (!samples.length) return
       const a = samples[i],
         rate = 2 ** ((pitch + shift) / 12)
@@ -90,7 +100,7 @@ export function render(p, voices, progress = () => {}) {
           s + delay * b,
           min(a.length / S / rate, b * len),
           pan,
-          (t, r, k) => a[Math.floor(k * rate)] * volume * v,
+          (_t, _r, k) => a[Math.floor(k * rate)] * volume * v,
         )
     }
     for (let s = x.start; s < stop - 0.0001; s += 4 * b, bar++) {
@@ -100,7 +110,7 @@ export function render(p, voices, progress = () => {}) {
       const last = s + 4 * b >= stop - 0.001,
         first = s === x.start,
         thin = g === 4 || (bar % 16 === 12 && !first)
-      const at = (h) => s + h * b
+      const at = (h: number) => s + h * b
       if (first) sound(s, 1.25, 0.25, (t) => 0.067 * rand() * exp(-3 * t))
       const hits = thin
         ? [0]
@@ -187,7 +197,7 @@ export function render(p, voices, progress = () => {}) {
   const out = new ArrayBuffer(44 + N * 4),
     v = new DataView(out),
     pcm = new Int16Array(out, 44)
-  function str(i, x) {
+  function str(i: number, x: string) {
     for (let j = 0; j < x.length; j++) v.setUint8(i + j, x.charCodeAt(j))
   }
   str(0, 'RIFF')

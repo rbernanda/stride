@@ -1,12 +1,15 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width, initial-scale=1"
-  /><link rel="icon" href="data:," /><title>Stride • Run to music</title>
-  <link rel="stylesheet" href="/style.css" />
+  <meta charset="utf-8" /><meta name="referrer" content="no-referrer" /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  /><meta name="viewport" content="width=device-width, initial-scale=1" /><link
+    rel="icon"
+    href="data:,"
+  /><title>Stride • Run to music</title>
+  <link rel="stylesheet" href="./style.css" />
   <header>
-    <b class="logo"><i></i>Stride</b><button id="account">Connect COROS</button>
+    <b class="logo"><i></i>Stride</b><button id="account" hidden>Connect COROS</button>
   </header>
   <main>
     <aside>
@@ -20,17 +23,19 @@
         </button>
       </div>
       <div id="runs"></div>
-      <button id="upload">Import runs · JSON</button
-      ><input type="file" id="file" accept=".json" hidden />
+      <button id="upload">Import workout</button
+      ><input type="file" id="file" accept=".json,.fit,.tcx,.gpx,.xml" hidden />
       <p class="hint">
-        Connect your account to load runs, or try a sample. Music renders in this browser.
+        Import Garmin FIT, TCX, Strava GPX, Apple Health export.xml or Stride JSON. Unzip archives
+        first.
       </p>
       <details>
         <summary>Data & privacy</summary>
         <p class="hint">
-          Sign in on COROS. This app reads run summaries and laps. The server keeps the token in
-          memory for this browser session, with an hour of inactivity before expiry. Disconnect to
-          clear it locally. Imported files stay in this tab. Downloads contain audio only.
+          Files and audio stay in this tab. Only the selected duration, section count and average
+          pace go to your AI provider. Local COROS sign-in stores tokens in server memory for up to
+          one idle hour. Disconnect to clear them.
+          <a href="./THIRD_PARTY_NOTICES.txt">Dependency notices</a>
         </p>
       </details>
     </aside>
@@ -67,6 +72,34 @@
           <div id="details"></div>
         </details>
         <div class="panel">
+          <h2>Connect your AI</h2>
+          <p class="hint">
+            Use an OpenAI-compatible provider that allows browser requests. Your model chooses
+            style, energy and bass. You can adjust its mix before rendering.
+          </p>
+          <div class="settings ai">
+            <label
+              >API base URL<input
+                type="url"
+                autocomplete="off"
+                id="endpoint"
+                placeholder="https://example.com/v1"
+            /></label>
+            <label>Model<input id="model" autocomplete="off" placeholder="Model ID" /></label>
+            <label
+              >Access token<input
+                id="key"
+                type="password"
+                autocomplete="off"
+                placeholder="If required"
+            /></label>
+          </div>
+          <p class="hint">
+            Use a trusted endpoint and a temporary, limited token. Stride sends it directly to that
+            endpoint and clears the field on request. Provider charges may apply.
+          </p>
+          <button id="compose">Create AI mix</button>
+          <p role="status" id="mixStatus"></p>
           <h2>Choose your sound</h2>
           <div id="prefs" class="settings"></div>
           <footer>
@@ -89,5 +122,5 @@
       </div>
     </section>
   </main>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </html>

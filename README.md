@@ -1,56 +1,71 @@
 # Stride
 
-A local web app that turns selected running laps into a stereo song. Load a sample or connect COROS, pick efforts, set the sound and render a WAV in your browser.
+Turn a run into a stereo WAV. Select laps, ask your AI for a mix, adjust the sound and render in the browser. Stride is a web app with a static hosting build and a local server for COROS sign-in.
 
-## Develop
+## Run locally
 
-Use Node.js 22 or newer. The app has no runtime package dependencies. Prettier is the only development dependency.
+Use Node.js 22.13 or newer on the Node 22 line and pnpm 10.34.9 (pinned in package.json).
 
 ```sh
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-Open [127.0.0.1:4380](http://127.0.0.1:4380). The server watches imported server modules. Refresh your browser after client edits. To use a different port, run `PORT=4400 npm run dev`. Stop with Ctrl+C.
+Open [127.0.0.1:4380](http://127.0.0.1:4380). Restart after editing source. Set `PORT=4400` to change the port. The macOS launcher also works after installation.
 
-- `npm start` runs without the watcher. On macOS you can also double-click `Start Stride.command`.
-- `npm test` runs offline tests, including an in-process mock COROS flow.
-- `npm run check` runs formatting, syntax and test checks. GitHub Actions runs this on pushes and pull requests.
-- `npm run format` applies formatting.
+## Make a song
 
-## Where to change things
+1. Select Hill repeats, another sample, or an imported workout. Main efforts selects work laps before the first cool-down. If none qualify, all laps start selected.
+2. Enter your own OpenAI-compatible API base URL, model ID and a temporary token if required. For a compatible local model server, an example base URL is `http://localhost:11434/v1`. Use the exact model ID installed on that server.
+3. Select **Create AI mix**. Review the suggested style, energy and bass. Adjust these or the tempo, length and synth chops. Select **Generate song**, jump to a lap and download `Stride.wav`. Changing the lap selection requires a new mix.
 
-| Path                             | Responsibility                                                           |
-| -------------------------------- | ------------------------------------------------------------------------ |
-| src/client/index.html, style.css | Responsive studio and lap controls                                       |
-| src/client/app.js                | Session selection, playback, upload, worker lifecycle                    |
-| src/client/arrangement.js        | Validation, work lap filter, tempo and duration mapping                  |
-| src/client/music.js              | Worker message boundary                                                  |
-| src/client/render.js             | Deterministic synthesis, sample playback and WAV serialization           |
-| src/server/index.js              | Loopback listener and launcher                                           |
-| src/server/http.js               | OAuth callback, session lifecycle, API routes and static asset allowlist |
-| src/server/coros.js              | Provider discovery, dynamic registration, MCP transport and parsing      |
+The browser sends a POST to the base URL followed by `/chat/completions`. A provider must allow the page origin, POST, Content-Type and, for tokens, Authorization through CORS. HTTPS is required except on localhost and 127.0.0.1. Browser policies may restrict connections to local servers. A chat subscription alone does not configure an API endpoint.
 
-To add a style, append a genre in app.js, add its reference tempo in arrangement.js and implement its rhythm and sound in render.js. Keep existing option indices stable. When adding a new browser module, update the asset allowlist in http.js.
+The model must return an assistant message containing JSON such as `{"genre":"House","energy":"Steady","bass":"Light"}`. Stride checks these choices against its menus. The worker synthesizes audio locally. Stride includes no AI credits or shared provider key. Provider billing and retention policies apply.
 
-## Data contract
+## Workout sources
 
-Import an array of sessions with a name, date and lap rows. Each row is [kilometres, seconds, average heart rate, average cadence, watts, mode]. Heart rate, cadence and power may be null. Mode 0 is unclassified, 2 work, 3 recovery, 4 warm-up, 5 cool-down. Sample sessions are fictional.
+Unzip exports before importing. The following integrations read files in the browser.
+
+| Source                                                                                                              | Input           | What becomes a section                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [Garmin Connect](https://support.garmin.com/en-US/?faq=W1TvTPW8JZ6LfJSfK512Q8) and compatible watches               | FIT             | Recorded laps, falling back to session summaries                                                                 |
+| [Strava](https://support.strava.com/en-us/articles/15401919-how-do-i-export-my-strava-data) and compatible services | TCX, GPX or FIT | TCX laps, timed GPX track segments or FIT laps                                                                   |
+| [Apple Health](https://support.apple.com/guide/iphone/iph5ede58c3d/ios)                                             | export.xml      | One summary per running workout with distance and duration, retaining the last 200 matched entries in file order |
+| Stride                                                                                                              | JSON            | Each valid lap row                                                                                               |
+
+GPX distance is estimated from coordinates and elapsed time includes pauses. Apple Health summaries and GPX imports omit heart rate, cadence and power. Missing metrics use musical defaults. File limits are 10 MB, or 1 GB for streamed Apple XML. Only import files you trust.
+
+Stride JSON accepts 1–200 sessions with 1–600 laps each. Rows contain kilometres, seconds, average heart rate, cadence in steps per minute, watts and mode. Modes include 0 unclassified, 2 work, 3 recovery, 4 warm-up and 5 cool-down.
 
 ```json
-[{ "name": "Tempo", "date": "2026-01-01", "laps": [[1, 300, 160, 180, 200, 2]] }]
+[{ "name": "Tempo", "date": "2026-01-01", "laps": [[1, 300, 160, 180, null, 2]] }]
 ```
 
-Recorded COROS laps and custom time windows use different distance units. Normalize them at the server boundary. Main efforts selects mode 2 before the first cool-down. If no qualifying laps exist the app initially includes all laps. Selection is editable. Each selected lap gets a section in order, with duration weighted by lap time and rounded to beats. The two-second tail and one-beat minimum mean requested lengths are approximate. Missing metrics use defaults. WAV output is 32 kHz stereo 16-bit PCM.
+Local mode also offers [COROS MCP](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP) with OAuth and PKCE. Search up to 50 runs in a 30-day window. Trimming uses elapsed time, including pauses, when timestamps are available. Recorded laps restores the original set. Tokens stay in process memory and expire locally after one idle hour, restart or disconnect. Reconnect after provider expiry.
 
-## COROS and privacy
+## Privacy and public hosting
 
-The local server uses [COROS MCP](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP) with OAuth authorization code and PKCE. Only querySportRecords, queryActivityLapData and queryCustomActivityLapData are called. The callback is the loopback origin plus /callback. The server stores tokens in process memory. Disconnect clears the local session. Tokens are not refreshed, and local sessions expire after one idle hour or a restart.
+Run `pnpm build` and publish **only dist/web/** on an HTTPS static host. Assets use relative paths for subdirectory hosting. Serve JavaScript modules with the correct MIME type. Set the HTTP header `Content-Security-Policy: frame-ancestors 'none'` where supported. Keep the local COROS listener bound to loopback. Hosted users import files. There is no shared account database or hosted OAuth backend.
 
-A search loads up to 50 runs ending on the selected date over 30 days. Exact elapsed-time selection needs timestamps from a live run. It includes pauses. Select Recorded laps to restore the original set. Import files stay in the browser. Keep private data outside Git or under private/. Downloads contain audio only.
+The selected AI endpoint receives the model ID, available choices, section count, rounded minutes and average seconds per kilometre. The app excludes routes, names, dates, heart rates and raw lap rows. Use a trusted deployment and endpoint. Browser code can read tokens entered into the page. Avoid long-lived secrets. Stride clears the token field on submission and does not persist credentials. There is no server-side enforcement of the browser mix requirement.
 
-## Verification and release scope
+Keep real workouts, keys and screenshots outside the repository or under ignored `private/`. Share synthetic fixtures in issues and tests. Generated browser bundles include third-party license notices. All instrument and vowel sounds are synthesized in code.
 
-For a manual smoke test, select Hill repeats, toggle Main efforts, generate with vocal chops, seek via a lap button and download the WAV. Change the genre and generate an instrumental. For a live check, authorize COROS, compare a run with the watch, trim a time range, restore and disconnect. Tests use a mock provider. Live account authorization remains to be verified.
+## Engineering and verification
 
-This build is for individual local use. Before shared hosting, design hosted session storage, account isolation, provider configuration and a privacy policy. The six WAV assets are synthesized one-word samples from the macOS Samantha voice. Review distribution rights or replace them with cleared recordings before publishing.
+```sh
+pnpm check
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+CI runs the frozen install, formatting, ESLint, strict TypeScript, Node tests and Chromium tests. Use `pnpm format` to apply formatting. The suite uses synthetic workouts and mock services. Real COROS authorization, live model compatibility, large watch exports and browsers beyond Chromium need separate release checks.
+
+- `src/client/model.ts` defines data contracts and menu choices. Keep option indices stable across arrangement and rendering.
+- `imports.ts` normalizes fitness files. `ai.ts` limits provider input and checks output.
+- `app.ts` coordinates selection, requests, playback and worker cancellation.
+- `arrangement.ts` weights sections by time and rounds to beats. The one-beat minimum and two-second tail make duration approximate. Plans above 305 seconds are rejected before buffer allocation.
+- `music.ts` and `render.ts` synthesize deterministic 32 kHz, 16-bit stereo PCM in a worker.
+- `src/server/` contains the local HTTP server, OAuth session handling and COROS adapter.
+- `build.mjs` bundles the static site and creates the local entry page.

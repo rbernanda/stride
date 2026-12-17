@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { createServer } from '../src/server/http.js'
-import { records, laps } from '../src/server/coros.js'
+import { createServer } from '../dist/server/http.js'
+import { records, laps } from '../dist/server/coros.js'
 const source =
   '1. Outdoor Run — 2026-01-01\n Location: Hills\n Time Window: startTimestamp=100 | endTimestamp=700\n Distance: 2 km\n LabelId: 123456789123456789 | SportType: 100'
 const lap = { distance: 100000, time: 300, avgHr: 145, avgCadence: 176, avgPower: 183, mode: 2 }
@@ -55,15 +55,7 @@ test('local OAuth, session isolation, list replacement, lap windows and logout',
   const get = (path, cookie = '', method = 'GET') =>
     realFetch(home + path, { headers: { cookie, origin: home }, method, redirect: 'manual' })
   assert.equal((await get('/runs')).status, 401)
-  for (const path of [
-    '/',
-    '/app.js',
-    '/arrangement.js',
-    '/music.js',
-    '/render.js',
-    '/style.css',
-    '/go.wav',
-  ])
+  for (const path of ['/', '/app.js', '/music.js', '/style.css'])
     assert.equal((await get(path)).status, 200)
   assert.equal((await get('/server/http.js')).status, 404)
   const start = await get('/connect', '', 'POST')
@@ -85,4 +77,15 @@ test('local OAuth, session isolation, list replacement, lap windows and logout',
   assert.ok((await read('/laps?index=' + run.index)).error)
   await get('/logout', cookie, 'POST')
   assert.deepEqual(await read('/status'), { connected: false })
+})
+test('COROS summaries may omit distance and totals cannot become laps', () => {
+  assert.equal(records(source.replace('Distance: 2 km', ''))[0].summary, '')
+  assert.throws(() => laps({ lapGroups: [{ type: -1, laps: [lap] }] }))
+  assert.throws(() => records('10 records with unexpected format'))
+  assert.throws(() => laps({ lapGroups: [{ type: 2, laps: [{ time: '300' }] }] }))
+})
+test('provider authorization failures are distinct from unavailable data', async (t) => {
+  const { provider, Unauthorized } = await import('../dist/server/coros.js')
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 401 }))
+  await assert.rejects(provider('https://mock.coros.com/mcp'), Unauthorized)
 })

@@ -1,13 +1,30 @@
 import { validate, mainEfforts, arrange } from './arrangement.js'
-const $ = (id) => document.getElementById(id),
-  el = (tag) => document.createElement(tag)
-const samples = [
+import { options, type Settings, type Run, type Lap } from './model.js'
+import { importRuns } from './imports.js'
+import { suggest } from './ai.js'
+import { z } from 'zod'
+type Elements = {
+  audio: HTMLAudioElement
+  download: HTMLAnchorElement
+  trim: HTMLDetailsElement
+} & Record<'file' | 'end' | 'from' | 'to' | 'endpoint' | 'key' | 'model', HTMLInputElement> &
+  Record<'account' | 'generate' | 'apply' | 'main' | 'sync' | 'compose', HTMLButtonElement> &
+  Record<keyof Settings, HTMLSelectElement>
+function $<K extends string>(id: K): K extends keyof Elements ? Elements[K] : HTMLElement
+function $(id: string) {
+  const element = document.getElementById(id)
+  if (!element) throw Error('Missing element ' + id)
+  return element
+}
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K) => document.createElement(tag)
+const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not read this file.')
+const samples: Run[] = [
   {
     name: 'Hill repeats',
     date: 'Sample session',
     laps: [
       [1, 400, 134, 165, 140, 4],
-      ...[0, 1, 2, 3, 4].flatMap((i) => [
+      ...[0, 1, 2, 3, 4].flatMap((i): Lap[] => [
         [0.6, 180 - i * 4, 155 + i * 4, 173 + i * 3, 210 + i * 7, 2],
         [0.14, 75, 142 + i * 3, 125, 96, 3],
       ]),
@@ -25,61 +42,72 @@ const samples = [
     ],
   },
 ]
-const options = {
-  genre: ['Style', 'Hip-hop / trap', 'Drum & bass', 'House', 'Synthwave', 'Ambient'],
-  energy: ['Energy', 'Race day', 'Steady', 'Chill'],
-  timing: ['Tempo', 'Adapt cadence', 'Match cadence', 'Follow heart rate', 'Fixed BPM'],
-  voice: ['Vocals', 'Vocal chops', 'Instrumental'],
-  length: ['Length', '2½ minutes', '1 minute', '3 minutes', '5 minutes'],
-  bass: ['Bass', 'Heavy', 'Balanced', 'Light'],
-}
 for (const [k, [name, ...choices]] of Object.entries(options)) {
   const label = el('label'),
     select = el('select')
   label.textContent = name
   select.id = k
-  choices.forEach((t, i) => select.add(new Option(t, i)))
+  choices.forEach((t, i) => select.add(new Option(t, String(i))))
   label.append(select)
   $('prefs').append(label)
 }
-let list = [],
-  run,
-  chosen,
+let list: Run[] = [],
+  run: Run & { laps: Lap[] },
+  chosen: boolean[],
   connected = false,
   version = 0,
-  job,
-  url
-const fmt = (x) =>
+  job: Worker | null,
+  url: string | null
+const fmt = (x: number) =>
   Math.floor(Math.round(x) / 60) + ':' + String(Math.round(x) % 60).padStart(2, '0')
-const msg = (x) => ($('notice').textContent = x)
+const msg = (x: string) => ($('notice').textContent = x)
+let request: AbortController | undefined
+let approved = false
+function resetMix() {
+  request?.abort()
+  request = undefined
+  approved = false
+  $('compose').disabled = false
+  $('mixStatus').textContent = ''
+  $('generate').disabled = true
+}
 function invalidate() {
   job?.terminate()
   job = null
   $('progress').textContent = ''
   $('audio').pause()
+  $('audio').removeAttribute('src')
+  $('audio').load()
+  $('download').removeAttribute('href')
   $('player').hidden = true
   if (url) {
     URL.revokeObjectURL(url)
     url = null
   }
 }
-function button(text, click) {
+function button(text: string, click: () => void) {
   const b = el('button')
   b.textContent = text
   b.onclick = click
   return b
 }
-async function api(path, method = 'GET') {
+async function api(path: string, method = 'GET'): Promise<unknown> {
   const r = await fetch(path, { method })
+  if (r.status === 401) {
+    connected = false
+    $('account').textContent = 'Connect COROS'
+    $('range').hidden = true
+    throw Error('Session expired. Connect COROS again.')
+  }
   const v = await r.json()
   if (!r.ok) throw Error(v.error || 'Request failed')
   return v
 }
-function show(data, label) {
+function show(data: Run[], label: string) {
   version++
   invalidate()
   list = data
-  run = null
+  resetMix()
   $('studio').hidden = true
   $('source').textContent = label
   $('runs').replaceChildren()
@@ -87,7 +115,14 @@ function show(data, label) {
     const b = button(r.name, () => select(i)),
       small = el('small')
     small.textContent =
-      r.date + ' · ' + (r.summary || r.laps.reduce((a, l) => a + l[0], 0).toFixed(2) + ' km')
+      r.date +
+      ' · ' +
+      (r.summary ||
+        r.laps
+          ?.reduce((a, l) => a + l[0], 0)
+          .toFixed(2)
+          ?.concat(' km') ||
+        'Distance unavailable')
     b.className = 'run'
     b.append(small)
     $('runs').append(b)
@@ -95,13 +130,14 @@ function show(data, label) {
   if (list.length) select(0)
   else msg('No runs in this period. Try a different end date.')
 }
-async function select(i) {
+async function select(i: number) {
   const id = ++version
+  resetMix()
   invalidate()
   $('studio').hidden = true
   msg('')
   const r = list[i]
-  Array.from($('runs').children).forEach((b, j) => b.setAttribute('aria-pressed', j === i))
+  Array.from($('runs').children).forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)))
   try {
     if (!r.laps) {
       msg('Loading recorded laps…')
@@ -109,8 +145,8 @@ async function select(i) {
     }
     if (version !== id) return
     msg('')
-    run = { ...r }
-    $('trim').hidden = !(r.seconds > 0)
+    run = { ...r, laps: r.laps }
+    $('trim').hidden = !((r.seconds ?? 0) > 0)
     $('trim').open = false
     $('span').textContent =
       'Elapsed minutes and seconds, including pauses. Full run ' + fmt(r.seconds || 0) + '.'
@@ -123,16 +159,16 @@ async function select(i) {
     $('main').title = $('main').disabled ? 'No work laps tagged by COROS' : ''
     main()
   } catch (e) {
-    if (version === id) msg(e.message)
+    if (version === id) msg(message(e))
   }
 }
 $('restore').onclick = () => select(list.findIndex((r) => r.index === run.index))
 $('apply').onclick = async () => {
-  const parse = (v) =>
+  const parse = (v: string) =>
     /^\d+:[0-5]\d$/.test(v) ? Number(v.split(':')[0]) * 60 + Number(v.split(':')[1]) : NaN
   const a = parse($('from').value),
     b = parse($('to').value)
-  if (!(a >= 0 && b > a && b <= run.seconds))
+  if (!(a >= 0 && b > a && b <= (run.seconds ?? 0)))
     return msg('Enter a valid range in minutes and seconds, such as 2:00 to 5:30.')
   const id = version
   $('apply').disabled = true
@@ -147,7 +183,7 @@ $('apply').onclick = async () => {
     msg('')
     draw()
   } catch (e) {
-    if (id === version) msg(e.message)
+    if (id === version) msg(message(e))
   } finally {
     $('apply').disabled = false
   }
@@ -159,7 +195,7 @@ function main() {
 function draw() {
   $('chart').replaceChildren()
   $('details').replaceChildren()
-  run.laps.forEach(([km, sec, hr, spm, pow, mode], i) => {
+  run.laps.forEach(([km, sec, hr, spm, , mode], i) => {
     const kind = { 2: 'Work', 3: 'Recovery', 4: 'Warm-up', 5: 'Cool-down' }[mode] || 'Lap'
     const b = button('', () => {
         chosen[i] = !chosen[i]
@@ -169,7 +205,7 @@ function draw() {
       num = el('em')
     b.className = 'bar'
     fill.style.height = Math.min(81, Math.max(14, ((hr || 110) - 65) * 0.71)) + '%'
-    num.textContent = i + 1
+    num.textContent = String(i + 1)
     b.append(fill, num)
     b.title =
       i +
@@ -202,16 +238,19 @@ function draw() {
   refresh()
 }
 function plan() {
-  const settings = Object.fromEntries(Object.keys(options).map((k) => [k, +$(k).value]))
+  const settings = Object.fromEntries(
+    (Object.keys(options) as (keyof Settings)[]).map((k) => [k, +$(k).value]),
+  ) as Settings
   return arrange(run.laps, chosen, settings)
 }
-function refresh() {
+function refresh(reset = true) {
+  if (reset) resetMix()
   invalidate()
   const p = plan(),
     bp = p.parts.map((x) => x.tempo)
   chosen.forEach((v, i) => {
-    $('chart').children[i].setAttribute('aria-pressed', v)
-    $('details').children[i].firstChild.checked = v
+    $('chart').children[i].setAttribute('aria-pressed', String(v))
+    ;($('details').children[i].firstChild as HTMLInputElement).checked = v
   })
   $('count').textContent = bp.length + ' of ' + chosen.length + ' laps selected'
   $('total').textContent =
@@ -225,10 +264,12 @@ function refresh() {
   $('info').textContent = p.parts.some((x) => !x.hr || !x.spm || !x.power)
     ? 'Missing metrics use style defaults.'
     : 'Each selected lap becomes a section.'
-  $('generate').disabled = !bp.length
+  $('generate').disabled = !approved || !bp.length || p.tooLong
+  $('compose').disabled = !bp.length || p.tooLong
+  if (p.tooLong) $('info').textContent = 'Over five minutes. Select fewer laps or a faster tempo.'
 }
 $('prefs').onchange = () => {
-  if (run) refresh()
+  if (run) refresh(!!request)
 }
 $('main').onclick = main
 $('all').onclick = () => {
@@ -239,15 +280,57 @@ $('none').onclick = () => {
   chosen.fill(false)
   refresh()
 }
-$('generate').onclick = async () => {
+$('compose').onclick = async () => {
+  resetMix()
+  invalidate()
+  const p = plan()
+  if (!p.parts.length || p.tooLong) return
+  if (!$('endpoint').value || !$('endpoint').checkValidity() || !$('model').value.trim()) {
+    $('mixStatus').textContent = 'Enter your API base URL and model name.'
+    return
+  }
+  const controller = (request = new AbortController())
+  $('compose').disabled = true
+  $('mixStatus').textContent = 'Asking your model…'
+  try {
+    const pending = suggest(
+      $('endpoint').value,
+      $('key').value,
+      $('model').value,
+      p,
+      controller.signal,
+    )
+    $('key').value = ''
+    const mix = await pending
+    if (request !== controller) return
+    for (const key of ['genre', 'energy', 'bass'] as const) $(key).value = String(mix[key])
+    approved = true
+    refresh(false)
+    $('mixStatus').textContent = 'Mix ready. Adjust your sound or generate the song.'
+  } catch (e) {
+    if (request === controller)
+      $('mixStatus').textContent =
+        e instanceof TypeError
+          ? 'Cannot reach this endpoint. Check the URL and browser access (CORS).'
+          : message(e)
+  } finally {
+    if (request === controller) {
+      request = undefined
+      $('compose').disabled = plan().tooLong
+    }
+  }
+}
+$('generate').onclick = () => {
+  if (!approved || job) return
   invalidate()
   const p = plan(),
-    worker = (job = new Worker('/music.js', { type: 'module' }))
+    worker = (job = new Worker('./music.js', { type: 'module' }))
   $('generate').disabled = true
-  const fail = (e) => {
+  const fail = (e: unknown) => {
     if (worker !== job) return
     invalidate()
-    $('progress').textContent = e.message || 'Could not render. Try a shorter song.'
+    $('progress').textContent =
+      e instanceof Error ? e.message : 'Could not render. Try a shorter song.'
     $('generate').disabled = false
   }
   worker.onerror = fail
@@ -260,14 +343,19 @@ $('generate').onclick = async () => {
     url = URL.createObjectURL(new Blob([data], { type: 'audio/wav' }))
     $('audio').src = url
     $('download').href = url
-    $('download').download = 'Stride ' + run.name.replace(/[^a-zA-Z0-9 -]/g, '') + '.wav'
+    $('download').download = 'Stride.wav'
     $('track').textContent = run.name + ' · ' + options.genre[p.genre + 1]
     $('jump').replaceChildren()
     p.parts.forEach((x) =>
       $('jump').append(
         button('Lap ' + (x.i + 1) + ' · ' + x.tempo, () => {
           $('audio').currentTime = x.start
-          $('audio').play()
+          void $('audio')
+            .play()
+            .catch((error: unknown) => {
+              if (!(error instanceof DOMException && error.name === 'AbortError'))
+                msg('Playback failed. Use the audio controls to retry.')
+            })
         }),
       ),
     )
@@ -278,51 +366,42 @@ $('generate').onclick = async () => {
     job = null
     $('player').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }
-  try {
-    $('progress').textContent = 'Preparing instruments…'
-    const voices = p.voice
-      ? []
-      : await Promise.all(
-          ['go', 'run', 'hey', 'push', 'move', 'fast'].map(async (n) => {
-            const v = new DataView(await (await fetch('/' + n + '.wav')).arrayBuffer())
-            let i = 12
-            while (v.getUint32(i) !== 0x64617461) i += 8 + v.getUint32(i + 4, true)
-            return new Int16Array(v.buffer, i + 8, v.getUint32(i + 4, true) / 2)
-          }),
-        )
-    if (job === worker) worker.postMessage({ p, voices })
-  } catch (e) {
-    fail(e)
-  }
+  $('progress').textContent = 'Preparing instruments…'
+  worker.postMessage(p)
 }
 $('upload').onclick = () => $('file').click()
-$('file').onchange = async (e) => {
+$('file').onchange = async () => {
+  const id = ++version
   try {
-    const file = e.target.files[0]
+    const file = $('file').files?.[0]
     if (!file) return
-    if (file.size > 5000000) throw Error('File too large.')
-    const d = JSON.parse(await file.text())
-    if (!Array.isArray(d) || !d.length || d.length > 200)
-      throw Error('Expected a Stride JSON array.')
-    show(
-      d.map((r) => ({ name: String(r.name), date: String(r.date), laps: validate(r.laps) })),
-      'Imported · local only',
-    )
+    msg('Reading workout…')
+    const data = await importRuns(file)
+    if (id === version) show(data, 'Imported · local only')
   } catch (e) {
-    msg(e.message)
+    if (id === version) msg(message(e))
   } finally {
-    e.target.value = ''
+    $('file').value = ''
   }
 }
+const runList = z.array(
+  z.object({
+    name: z.string(),
+    date: z.string(),
+    index: z.string(),
+    seconds: z.number().nullable(),
+    summary: z.string().optional(),
+  }),
+)
 async function sync() {
   const id = ++version
   msg('Loading COROS runs…')
   $('sync').disabled = true
   try {
-    const d = await api('/runs?end=' + $('end').value)
+    const d = runList.parse(await api('/runs?end=' + $('end').value))
     if (id === version) show(d, 'COROS · 30-day window')
   } catch (e) {
-    if (version === id) msg(e.message)
+    if (version === id) msg(message(e))
   } finally {
     $('sync').disabled = false
   }
@@ -335,27 +414,32 @@ $('account').onclick = async () => {
       await api('/logout', 'POST')
       location.replace('/')
     } else {
-      location.assign((await api('/connect', 'POST')).url)
+      location.assign(
+        z.object({ url: z.url({ protocol: /^https$/ }) }).parse(await api('/connect', 'POST')).url,
+      )
     }
   } catch (e) {
-    msg(e.message)
+    msg(message(e))
     $('account').disabled = false
   }
 }
 const today = new Date()
 $('end').value = new Date(+today - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 show(samples, 'Sample runs')
-api('/status')
-  .then((v) => {
-    if (v.connected) {
-      connected = true
-      $('account').textContent = 'Disconnect COROS'
-      $('range').hidden = false
-      sync()
-    }
-  })
-  .catch((e) => msg(e.message))
-if (location.search) {
-  msg('COROS sign-in was cancelled or incomplete. Please try again.')
-  history.replaceState({}, '', '/')
+if (document.documentElement.hasAttribute('data-local')) {
+  $('account').hidden = false
+  api('/status')
+    .then((v) => {
+      if (z.object({ connected: z.boolean() }).parse(v).connected) {
+        connected = true
+        $('account').textContent = 'Disconnect COROS'
+        $('range').hidden = false
+        sync()
+      }
+    })
+    .catch((e) => msg(message(e)))
+  if (location.search) {
+    msg('COROS sign-in was cancelled or incomplete. Please try again.')
+    history.replaceState({}, '', '/')
+  }
 }

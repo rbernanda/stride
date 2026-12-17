@@ -4,16 +4,36 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
-    "dev": "node --watch src/server/index.js",
-    "start": "node src/server/index.js",
-    "test": "node --test",
+    "build": "tsc && node build.mjs",
+    "start": "pnpm build && node dist/server/index.js",
+    "dev": "pnpm start",
+    "lint": "tsc -p tsconfig.tests.json && eslint src e2e",
+    "test": "pnpm build && node --test test/*.test.js",
+    "test:e2e": "pnpm build && playwright test",
     "format": "prettier --write .",
-    "check": "prettier --check . && node --check src/client/app.js && node --check src/client/music.js && node --test"
+    "check": "prettier --check . && pnpm lint && pnpm test"
   },
   "devDependencies": {
-    "prettier": "3.10.3"
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9",
+    "typescript-eslint": "^8.76.0"
+  },
+  "dependencies": {
+    "fit-file-parser": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

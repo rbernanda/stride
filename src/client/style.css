@@ -386,7 +386,7 @@ audio {
   #chart {
     height: 124px;
   }
-  aside .hint {
+  aside > .hint {
     display: none;
   }
   #range input,
@@ -433,4 +433,41 @@ audio {
   .hero .line {
     gap: 8px;
   }
+}
+.ai input {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #dad9df;
+  border-radius: 10px;
+  background: #fafafa;
+  margin-top: 6px;
+  cursor: text;
+}
+#mixStatus {
+  font-size: 14px;
+  margin: 12px 0 22px;
+  color: #5238ae;
+}
+#compose {
+  margin-top: 12px;
+  background: #211f30;
+  color: white;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+@media (max-width: 800px) {
+  .settings.ai {
+    grid-template-columns: 1fr;
+  }
+}
+aside details a {
+  display: inline-block;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #5032a7;
+  text-decoration: underline;
 }
