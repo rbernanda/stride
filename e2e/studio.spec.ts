@@ -135,3 +135,50 @@ test('oversized plans are blocked before a model request', async ({ page }) => {
   await expect(page.locator('#compose')).toBeDisabled()
   await expect(page.locator('#generate')).toBeDisabled()
 })
+
+test('Strava API activities stay out of AI requests', async ({ page }) => {
+  await page.route('**/status', (r) =>
+    r.fulfill({ json: { connected: true, stravaEnabled: true, stravaConnected: true } }),
+  )
+  await page.route('**/runs?**', (r) =>
+    r.fulfill({
+      json: [
+        {
+          source: 'strava',
+          name: 'Private route',
+          date: '2026-01-01',
+          index: 'test',
+          seconds: null,
+        },
+      ],
+    }),
+  )
+  await page.route('**/laps?**', (r) =>
+    r.fulfill({ json: { device: 'Garmin Example', laps: [[1, 314, 166, 172, 189, 0]] } }),
+  )
+  let prompt = ''
+  await page.route('https://ai.example/**', (r) => {
+    prompt = r.request().postDataJSON().messages[0].content
+    return r.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({ genre: 'House', energy: 'Steady', bass: 'Light' }),
+            },
+          },
+        ],
+      },
+    })
+  })
+  await page.goto('/')
+  await expect(page.locator('#account')).toHaveText('Disconnect Strava')
+  await expect(page.locator('#origin')).toContainText('Garmin Example')
+  await page.fill('#endpoint', 'https://ai.example/v1')
+  await page.fill('#model', 'fixture')
+  await page.click('#compose')
+  await expect(page.locator('#generate')).toBeEnabled()
+  expect(prompt).toContain('running soundtrack')
+  expect(prompt).not.toMatch(/Private|314|166|172|189|sections|minutes|secondsPerKm|Garmin/)
+})

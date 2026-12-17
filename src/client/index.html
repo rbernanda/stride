@@ -22,6 +22,16 @@
           Load runs
         </button>
       </div>
+      <details id="stravaPanel" hidden>
+        <summary>Connect with Strava</summary>
+        <p class="hint">
+          Allow Stride to read your run names, dates, distances, devices and lap metrics through
+          Strava. Only you see these in this browser. No Strava data goes to AI. Disconnect to
+          revoke access and clear the session. Close any other open Stride tabs to clear their
+          displays.
+        </p>
+        <button id="strava">Agree and connect</button>
+      </details>
       <div id="runs"></div>
       <button id="upload">Import workout</button
       ><input type="file" id="file" accept=".json,.fit,.tcx,.gpx,.xml" hidden />
@@ -32,9 +42,10 @@
       <details>
         <summary>Data & privacy</summary>
         <p class="hint">
-          Files and audio stay in this tab. Only the selected duration, section count and average
-          pace go to your AI provider. Local COROS sign-in stores tokens in server memory for up to
-          one idle hour. Disconnect to clear them.
+          Files and audio stay in this tab. For Strava sign-in, no activity data goes to AI. For
+          other sources, only the selected duration, section count and average pace go to your AI
+          provider. Local COROS sign-in stores tokens in server memory for up to one idle hour.
+          Disconnect to clear them.
           <a href="./THIRD_PARTY_NOTICES.txt">Dependency notices</a>
         </p>
       </details>
@@ -44,6 +55,7 @@
       <div id="studio">
         <div class="hero panel">
           <small id="date"></small>
+          <p class="hint" id="origin" hidden></p>
           <h1 id="name"></h1>
           <p id="total"></p>
           <div id="chart" aria-label="Laps by heart rate"></div>

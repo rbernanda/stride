@@ -1,6 +1,6 @@
 # Stride
 
-Turn a run into a stereo WAV. Select laps, ask your AI for a mix, adjust the sound and render in the browser. Stride is a web app with a static hosting build and a local server for COROS sign-in.
+Turn a run into a stereo WAV. Select laps, ask your AI for a mix, adjust the sound and render in the browser. Stride is a web app with a static hosting build and a local server for Strava and COROS sign-in.
 
 ## Run locally
 
@@ -44,11 +44,22 @@ Stride JSON accepts 1–200 sessions with 1–600 laps each. Rows contain kilome
 
 Local mode also offers [COROS MCP](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP) with OAuth and PKCE. Search up to 50 runs in a 30-day window. Trimming uses elapsed time, including pauses, when timestamps are available. Recorded laps restores the original set. Tokens stay in process memory and expire locally after one idle hour, restart or disconnect. Reconnect after provider expiry.
 
+## Strava sign-in on your computer
+
+1. Register your own [Strava API application](https://www.strava.com/settings/api). Review [Strava’s API policy](https://www.strava.com/legal/api_policy), including the restrictions on AI applications in section 5.3, before enabling this experimental integration. The default OAuth callback is `http://127.0.0.1:4380/strava/callback`.
+2. In a local, ignored `.env` file set `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` on separate lines as `NAME=value`. Never put the secret in client code, a public issue or an AI prompt.
+3. Restart with `pnpm dev`, expand **Connect with Strava** and approve access. Disconnect any existing provider first. The [activity:read scope](https://developers.strava.com/docs/authentication/) excludes Only You activities.
+4. Choose a date. Stride checks up to 200 activities over 30 UTC days and shows up to 50 runs. It uses recorded laps when available and a single activity summary otherwise. Run cadence is converted from strides to steps per minute.
+
+The local server holds tokens and summaries in memory and rotates tokens on demand. **Disconnect Strava** revokes the grant, clears the local session and reloads the page. Close other tabs to clear their displays. Restarting or one idle hour clears local credentials without revoking the grant. You can also revoke access in Strava settings.
+
+Strava API runs use a fixed, workout-independent AI request for a general music preset. The deterministic audio worker applies the run metrics locally. No Strava API data is sent to the model. Keep this integration disabled for public hosting pending provider review.
+
 ## Privacy and public hosting
 
-Run `pnpm build` and publish **only dist/web/** on an HTTPS static host. Assets use relative paths for subdirectory hosting. Serve JavaScript modules with the correct MIME type. Set the HTTP header `Content-Security-Policy: frame-ancestors 'none'` where supported. Keep the local COROS listener bound to loopback. Hosted users import files. There is no shared account database or hosted OAuth backend.
+Run `pnpm build` and publish **only dist/web/** on an HTTPS static host. Assets use relative paths for subdirectory hosting. Serve JavaScript modules with the correct MIME type. Set the HTTP header `Content-Security-Policy: frame-ancestors 'none'` where supported. Keep the local OAuth listener bound to loopback. Hosted users import files. There is no shared account database or hosted OAuth backend.
 
-The selected AI endpoint receives the model ID, available choices, section count, rounded minutes and average seconds per kilometre. The app excludes routes, names, dates, heart rates and raw lap rows. Use a trusted deployment and endpoint. Browser code can read tokens entered into the page. Avoid long-lived secrets. Stride clears the token field on submission and does not persist credentials. There is no server-side enforcement of the browser mix requirement.
+For samples, file imports and COROS, the selected AI endpoint receives the model ID, available choices, section count, rounded minutes and average seconds per kilometre. The app excludes routes, names, dates, heart rates and raw lap rows. Use a trusted deployment and endpoint. Browser code can read tokens entered into the page. Avoid long-lived secrets. Stride clears the token field on submission and does not persist credentials. There is no server-side enforcement of the browser mix requirement.
 
 Keep real workouts, keys and screenshots outside the repository or under ignored `private/`. Share synthetic fixtures in issues and tests. Generated browser bundles include third-party license notices. All instrument and vowel sounds are synthesized in code.
 
@@ -60,12 +71,14 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-CI runs the frozen install, formatting, ESLint, strict TypeScript, Node tests and Chromium tests. Use `pnpm format` to apply formatting. The suite uses synthetic workouts and mock services. Real COROS authorization, live model compatibility, large watch exports and browsers beyond Chromium need separate release checks.
+CI runs the frozen install, formatting, ESLint, strict TypeScript, Node tests and Chromium tests. Use `pnpm format` to apply formatting. The suite uses synthetic workouts and mock services. Real Strava and COROS authorization, additional AI providers, large watch exports and browsers beyond Chromium need separate release checks.
+
+The optional live smoke test uses fictional Hill repeats and requires Ollama with `deepseek-r1:latest` installed. Start `OLLAMA_HOST=127.0.0.1:11439 OLLAMA_ORIGINS=http://127.0.0.1:4391 ollama serve` in another terminal. Run `STRIDE_LIVE_OLLAMA=1 pnpm test:e2e e2e/live.spec.ts`. Loopback AI endpoints must accept JSON mode.
 
 - `src/client/model.ts` defines data contracts and menu choices. Keep option indices stable across arrangement and rendering.
 - `imports.ts` normalizes fitness files. `ai.ts` limits provider input and checks output.
 - `app.ts` coordinates selection, requests, playback and worker cancellation.
 - `arrangement.ts` weights sections by time and rounds to beats. The one-beat minimum and two-second tail make duration approximate. Plans above 305 seconds are rejected before buffer allocation.
 - `music.ts` and `render.ts` synthesize deterministic 32 kHz, 16-bit stereo PCM in a worker.
-- `src/server/` contains the local HTTP server, OAuth session handling and COROS adapter.
+- `src/server/` contains the local HTTP server, OAuth session handling and Strava and COROS adapters.
 - `build.mjs` bundles the static site and creates the local entry page.

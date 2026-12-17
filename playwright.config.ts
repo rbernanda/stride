@@ -9,7 +9,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'node dist/server/index.js',
-    env: { PORT: '4391' },
+    env: { STRIDE_TEST: '1', PORT: '4391' },
     url: 'http://127.0.0.1:4391',
   },
 })

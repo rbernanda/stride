@@ -8,7 +8,10 @@ type Elements = {
   download: HTMLAnchorElement
   trim: HTMLDetailsElement
 } & Record<'file' | 'end' | 'from' | 'to' | 'endpoint' | 'key' | 'model', HTMLInputElement> &
-  Record<'account' | 'generate' | 'apply' | 'main' | 'sync' | 'compose', HTMLButtonElement> &
+  Record<
+    'strava' | 'account' | 'generate' | 'apply' | 'main' | 'sync' | 'compose',
+    HTMLButtonElement
+  > &
   Record<keyof Settings, HTMLSelectElement>
 function $<K extends string>(id: K): K extends keyof Elements ? Elements[K] : HTMLElement
 function $(id: string) {
@@ -55,6 +58,7 @@ let list: Run[] = [],
   run: Run & { laps: Lap[] },
   chosen: boolean[],
   connected = false,
+  stravaEnabled = false,
   version = 0,
   job: Worker | null,
   url: string | null
@@ -97,7 +101,8 @@ async function api(path: string, method = 'GET'): Promise<unknown> {
     connected = false
     $('account').textContent = 'Connect COROS'
     $('range').hidden = true
-    throw Error('Session expired. Connect COROS again.')
+    $('stravaPanel').hidden = !stravaEnabled
+    throw Error('Session expired. Connect again.')
   }
   const v = await r.json()
   if (!r.ok) throw Error(v.error || 'Request failed')
@@ -141,7 +146,12 @@ async function select(i: number) {
   try {
     if (!r.laps) {
       msg('Loading recorded laps…')
-      r.laps = validate(await api('/laps?index=' + r.index))
+      const result = await api('/laps?index=' + encodeURIComponent(r.index ?? ''))
+      if (r.source === 'strava') {
+        const detail = z.object({ device: z.string(), laps: z.unknown() }).parse(result)
+        r.laps = validate(detail.laps)
+        r.device = detail.device
+      } else r.laps = validate(result)
     }
     if (version !== id) return
     msg('')
@@ -153,10 +163,15 @@ async function select(i: number) {
     $('from').value = '0:00'
     $('to').value = fmt(r.seconds || 0)
     $('date').textContent = r.date
+    $('origin').hidden = r.source !== 'strava'
+    $('origin').textContent =
+      r.source === 'strava'
+        ? 'Strava' + (r.device ? ' · ' + r.device : '') + ' · AI receives no run data'
+        : ''
     $('name').textContent = r.name
     $('studio').hidden = false
     $('main').disabled = !r.laps.some((a) => a[5] === 2)
-    $('main').title = $('main').disabled ? 'No work laps tagged by COROS' : ''
+    $('main').title = $('main').disabled ? 'No work laps tagged' : ''
     main()
   } catch (e) {
     if (version === id) msg(message(e))
@@ -297,7 +312,7 @@ $('compose').onclick = async () => {
       $('endpoint').value,
       $('key').value,
       $('model').value,
-      p,
+      run.source === 'strava' ? null : p,
       controller.signal,
     )
     $('key').value = ''
@@ -391,15 +406,17 @@ const runList = z.array(
     index: z.string(),
     seconds: z.number().nullable(),
     summary: z.string().optional(),
+    source: z.literal('strava').optional(),
   }),
 )
 async function sync() {
   const id = ++version
-  msg('Loading COROS runs…')
+  msg('Loading runs…')
   $('sync').disabled = true
   try {
     const d = runList.parse(await api('/runs?end=' + $('end').value))
-    if (id === version) show(d, 'COROS · 30-day window')
+    if (id === version)
+      show(d, (d[0]?.source === 'strava' ? 'Strava' : 'Connected runs') + ' · 30-day window')
   } catch (e) {
     if (version === id) msg(message(e))
   } finally {
@@ -407,7 +424,10 @@ async function sync() {
   }
 }
 $('sync').onclick = sync
-$('account').onclick = async () => {
+$('account').onclick = () => accountAction('/connect')
+$('strava').onclick = () => accountAction('/strava/connect')
+async function accountAction(path: string) {
+  $('strava').disabled = true
   $('account').disabled = true
   try {
     if (connected) {
@@ -415,11 +435,12 @@ $('account').onclick = async () => {
       location.replace('/')
     } else {
       location.assign(
-        z.object({ url: z.url({ protocol: /^https$/ }) }).parse(await api('/connect', 'POST')).url,
+        z.object({ url: z.url({ protocol: /^https$/ }) }).parse(await api(path, 'POST')).url,
       )
     }
   } catch (e) {
     msg(message(e))
+    $('strava').disabled = false
     $('account').disabled = false
   }
 }
@@ -430,16 +451,25 @@ if (document.documentElement.hasAttribute('data-local')) {
   $('account').hidden = false
   api('/status')
     .then((v) => {
-      if (z.object({ connected: z.boolean() }).parse(v).connected) {
+      const status = z
+        .object({
+          connected: z.boolean(),
+          stravaEnabled: z.boolean().optional(),
+          stravaConnected: z.boolean().optional(),
+        })
+        .parse(v)
+      stravaEnabled = !!status.stravaEnabled
+      $('stravaPanel').hidden = !stravaEnabled || status.connected
+      if (status.connected) {
         connected = true
-        $('account').textContent = 'Disconnect COROS'
+        $('account').textContent = status.stravaConnected ? 'Disconnect Strava' : 'Disconnect COROS'
         $('range').hidden = false
         sync()
       }
     })
     .catch((e) => msg(message(e)))
   if (location.search) {
-    msg('COROS sign-in was cancelled or incomplete. Please try again.')
+    msg('Sign-in was cancelled or incomplete. Please try again.')
     history.replaceState({}, '', '/')
   }
 }

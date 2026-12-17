@@ -1,3 +1,4 @@
+import * as strava from './strava.js'
 import { z } from 'zod'
 import http from 'node:http'
 import { randomBytes, createHash } from 'node:crypto'
@@ -14,8 +15,12 @@ import {
   records,
   laps,
 } from './coros.js'
-export function createServer() {
-  const sessions = new Map<string, Session>(),
+type LocalSession = Session & {
+  strava?: strava.Account
+  pending?: { state: string; started: number }
+}
+export function createServer(client = strava.credentials()) {
+  const sessions = new Map<string, LocalSession>(),
     rand = () => randomBytes(32).toString('base64url')
   let registration: Config | undefined
   const cleanup = setInterval(() => {
@@ -52,7 +57,10 @@ export function createServer() {
       return json({}, 400)
     }
     const { pathname: p, searchParams: q } = url
-    if (p !== '/connect' && p !== '/logout' && req.method !== 'GET') return json({}, 405)
+    if (['/connect', '/strava/connect', '/logout'].includes(p)) {
+      if (req.method !== 'POST') return json({}, 405)
+      if (req.headers.origin !== home) return json({}, 403)
+    } else if (req.method !== 'GET') return json({}, 405)
     let key = req.headers.cookie?.match(/(?:^|; )stride=([\w-]+)/)?.[1] ?? '',
       s = key ? sessions.get(key) : undefined
     if (s && Date.now() - s.at > 3600000) {
@@ -67,7 +75,32 @@ export function createServer() {
     }
     s.at = Date.now()
     try {
-      if (p === '/connect' && req.method === 'POST' && req.headers.origin === home) {
+      if (p === '/strava/connect') {
+        if (!client) return json({ error: 'Configure Strava in .env and restart Stride.' }, 503)
+        if (s.token || s.strava)
+          return json({ error: 'Disconnect your current account first.' }, 409)
+        delete s.state
+        s.pending = { state: rand(), started: Date.now() }
+        return json({ url: strava.authorize(client, home, s.pending.state) })
+      }
+      if (p === '/strava/callback') {
+        const code = q.get('code')
+        if (!client || !s.pending || s.pending.state !== q.get('state')) return go('/?error=strava')
+        const { started } = s.pending
+        delete s.pending
+        if (
+          !code ||
+          q.has('error') ||
+          Date.now() - started > 600000 ||
+          !q.get('scope')?.split(/[, ]/).includes('activity:read')
+        )
+          return go('/?error=strava')
+        s.strava = await strava.connect(client, code)
+        return go('/')
+      }
+      if (p === '/connect') {
+        if (s.strava) return json({ error: 'Disconnect Strava first.' }, 409)
+        delete s.pending
         const config = (registration ??= await setup(redirect_uri))
         s.config = config
         s.state = rand()
@@ -118,12 +151,27 @@ export function createServer() {
         s.protocol = s.sid = null
         return go('/')
       }
-      if (p === '/status') return json({ connected: !!s.token })
-      if (p === '/logout' && req.method === 'POST' && req.headers.origin === home) {
+      if (p === '/status')
+        return json({
+          connected: !!s.token || !!s.strava,
+          ...(client ? { stravaEnabled: true, stravaConnected: !!s.strava } : {}),
+        })
+      if (p === '/logout') {
+        if (client && s.strava) await strava.disconnect(client, s.strava)
         sessions.delete(key)
         return json({})
       }
       if (p === '/runs' || p === '/laps' || p === '/window') {
+        if (client && s.strava) {
+          if (p === '/runs') {
+            const end = z.iso.date().safeParse(q.get('end'))
+            if (!end.success) return json({ error: 'Choose a valid end date.' }, 400)
+            return json(await strava.activities(client, s.strava, end.data))
+          }
+          if (p === '/window') return json({ error: 'Time windows require COROS.' }, 400)
+          const result = await strava.laps(client, s.strava, q.get('index') ?? '')
+          return result ? json(result) : json({ error: 'Reload your run list.' }, 404)
+        }
         if (!s.token) return json({ error: 'Connect COROS again to load runs.' }, 401)
         if (p === '/runs') {
           if (!z.iso.date().safeParse(q.get('end')).success)
@@ -191,19 +239,20 @@ export function createServer() {
         await readFile(new URL(p === '/' ? '../client/index.html' : '../web' + p, import.meta.url)),
       )
     } catch (e) {
+      if (p === '/strava/callback') return go('/?error=strava')
       if (p === '/callback') return go('/?error=auth')
       if (e instanceof Unauthorized) {
         sessions.delete(key)
-        return json({ error: 'Reconnect COROS to load runs.' }, 401)
+        return json({ error: 'Reconnect to load runs.' }, 401)
       }
       json(
         {
           error:
             e instanceof z.ZodError
-              ? 'Unexpected COROS data. Try importing a file.'
+              ? 'Unexpected workout data. Try importing a file.'
               : e instanceof Error
                 ? e.message
-                : 'COROS request failed.',
+                : 'Workout request failed.',
         },
         502,
       )

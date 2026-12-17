@@ -20,6 +20,8 @@ export const sessions = z
   .min(1)
   .max(200)
 export interface Run {
+  source?: 'strava'
+  device?: string
   name: string
   date: string
   laps?: Lap[]
