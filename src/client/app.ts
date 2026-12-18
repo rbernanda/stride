@@ -1,20 +1,47 @@
 import { arrange, selectMainEfforts, type ArrangementPlan } from '../shared/arrangement.js'
 import { formatDuration, formatErrorMessage, parseMinutesSeconds } from '../shared/format.js'
+import { MUSIC_OPTIONS, suggestAutoMix } from '../shared/music.js'
 import { LAP_MODE, type Run } from '../shared/workout.js'
 import { SAMPLE_RUNS } from './data/samples.js'
 import { importRuns } from './importers/index.js'
 import { suggestMix } from './services/ai.js'
 import { createLocalApi } from './services/api.js'
 import { AudioRenderController } from './services/audio-worker.js'
-import { createInitialState } from './state/store.js'
-import { applyAiMixSettings, mountSoundControls, readSoundSettings } from './ui/controls.js'
+import {
+  exportCompressedAudio,
+  exportRunReel,
+  type MediaExportResult,
+  type ReelFormat,
+} from './services/reel-export.js'
+import { createInitialState, type ChartMetric } from './state/store.js'
+import {
+  applyAiMixSettings,
+  applyTimingSetting,
+  mountSoundControls,
+  readSoundSettings,
+} from './ui/controls.js'
 import { getElement, getLocalIsoDate, setNotice } from './ui/dom.js'
-import { renderLapVisuals, syncLapSelectionSummary } from './ui/lap-selector.js'
-import { resetPlayerUi, showRenderedTrack } from './ui/player.js'
+import {
+  pickDefaultChartMetric,
+  renderLapVisuals,
+  renderMetricTabs,
+  syncLapSelectionSummary,
+} from './ui/lap-selector.js'
+import {
+  getActiveTrackContext,
+  jumpRelativeLap,
+  resetPlayerUi,
+  showRenderedTrack,
+} from './ui/player.js'
 import { renderRunList, setSelectedRunIndex } from './ui/run-list.js'
+import { buildWorkoutFromForm, downloadWorkoutJson } from './ui/workout-builder.js'
+
+const AI_ENDPOINT_STORAGE_KEY = 'stride.ai.endpoint'
+const AI_MODEL_STORAGE_KEY = 'stride.ai.model'
 
 const state = createInitialState()
 const renderer = new AudioRenderController()
+let mediaExportAbort: AbortController | null = null
 
 const localApi = createLocalApi(() => {
   state.connected = false
@@ -23,16 +50,22 @@ const localApi = createLocalApi(() => {
   getElement('stravaPanel').hidden = !state.stravaEnabled
 })
 
-function resetMixApproval(): void {
+function cancelPendingAi(): void {
   state.aiAbortController?.abort()
   state.aiAbortController = null
-  state.mixApproved = false
   getElement('compose').disabled = false
-  getElement('mixStatus').textContent = ''
-  getElement('generate').disabled = true
+}
+
+function cancelPendingExport(): void {
+  mediaExportAbort?.abort()
+  mediaExportAbort = null
+  getElement('reelBtn').disabled = false
+  getElement('compressedBtn').disabled = false
+  getElement('reelCancel').hidden = true
 }
 
 function invalidateRender(): void {
+  cancelPendingExport()
   renderer.cancel()
   resetPlayerUi()
 }
@@ -42,20 +75,27 @@ function currentPlan(): ArrangementPlan {
   return arrange(state.activeRun.laps, state.chosenLaps, readSoundSettings())
 }
 
-function refreshSelection(shouldResetMix = true): void {
+function refreshSelection(shouldClearMixStatus = false): void {
   if (!state.activeRun) return
-  if (shouldResetMix) resetMixApproval()
+  if (shouldClearMixStatus) {
+    cancelPendingAi()
+    getElement('mixStatus').textContent = ''
+  }
   invalidateRender()
-  syncLapSelectionSummary(state.chosenLaps, currentPlan(), state.mixApproved)
+  syncLapSelectionSummary(state.chosenLaps, currentPlan())
 }
 
-function drawActiveRunLaps(): void {
+function drawActiveRunLaps(shouldClearMixStatus = true): void {
   if (!state.activeRun) return
-  renderLapVisuals(state.activeRun.laps, (index, explicitValue) => {
-    state.chosenLaps[index] = explicitValue ?? !state.chosenLaps[index]
-    refreshSelection()
+  renderMetricTabs(state.chartMetric, (metric: ChartMetric) => {
+    state.chartMetric = metric
+    drawActiveRunLaps(false)
   })
-  refreshSelection()
+  renderLapVisuals(state.activeRun.laps, state.chartMetric, (index, explicitValue) => {
+    state.chosenLaps[index] = explicitValue ?? !state.chosenLaps[index]
+    refreshSelection(true)
+  })
+  refreshSelection(shouldClearMixStatus)
 }
 
 function selectMainLaps(): void {
@@ -64,12 +104,22 @@ function selectMainLaps(): void {
   drawActiveRunLaps()
 }
 
+function handleAutoMix(): void {
+  if (!state.activeRun) return
+  cancelPendingAi()
+  const mix = suggestAutoMix(state.activeRun.laps, state.chosenLaps)
+  applyAiMixSettings(mix)
+  getElement('mixStatus').textContent = mix.note
+  refreshSelection(false)
+}
+
 function showRuns(runs: Run[], label: string): void {
   state.requestVersion++
   invalidateRender()
   state.runs = runs
   state.activeRun = null
-  resetMixApproval()
+  cancelPendingAi()
+  getElement('mixStatus').textContent = ''
   getElement('studio').hidden = true
 
   renderRunList(runs, label, (index) => {
@@ -88,7 +138,8 @@ async function selectRun(index: number): Promise<void> {
   if (!target) return
 
   const requestId = ++state.requestVersion
-  resetMixApproval()
+  cancelPendingAi()
+  getElement('mixStatus').textContent = ''
   invalidateRender()
   getElement('studio').hidden = true
   setNotice('')
@@ -106,6 +157,7 @@ async function selectRun(index: number): Promise<void> {
 
     setNotice('')
     state.activeRun = { ...target, laps: target.laps }
+    state.chartMetric = pickDefaultChartMetric(target.laps)
 
     const runSeconds = target.seconds ?? 0
     const trimPanel = getElement('trim')
@@ -158,6 +210,7 @@ async function handleApplyTimeWindow(): Promise<void> {
     if (requestId !== state.requestVersion) return
     activeRun.laps = laps
     state.chosenLaps = laps.map(() => true)
+    state.chartMetric = pickDefaultChartMetric(laps)
     getElement('main').disabled = true
     getElement('date').textContent =
       `${activeRun.date} · ${formatDuration(fromSeconds)} – ${formatDuration(toSeconds)}`
@@ -172,7 +225,7 @@ async function handleApplyTimeWindow(): Promise<void> {
 
 async function handleComposeAiMix(): Promise<void> {
   if (!state.activeRun) return
-  resetMixApproval()
+  cancelPendingAi()
   invalidateRender()
 
   const plan = currentPlan()
@@ -180,12 +233,19 @@ async function handleComposeAiMix(): Promise<void> {
 
   const endpointInput = getElement('endpoint')
   const modelInput = getElement('model')
-  const keyInput = getElement('key')
+  const keyInput = getElement('aiKey')
   const statusEl = getElement('mixStatus')
 
   if (!endpointInput.value || !endpointInput.checkValidity() || !modelInput.value.trim()) {
     statusEl.textContent = 'Enter your API base URL and model name.'
     return
+  }
+
+  try {
+    sessionStorage.setItem(AI_ENDPOINT_STORAGE_KEY, endpointInput.value)
+    sessionStorage.setItem(AI_MODEL_STORAGE_KEY, modelInput.value.trim())
+  } catch {
+    // Ignore storage unavailability in private contexts
   }
 
   const controller = new AbortController()
@@ -206,9 +266,10 @@ async function handleComposeAiMix(): Promise<void> {
     if (state.aiAbortController !== controller) return
 
     applyAiMixSettings(mix)
-    state.mixApproved = true
     refreshSelection(false)
-    statusEl.textContent = 'Mix ready. Adjust your sound or generate the song.'
+    statusEl.textContent = mix.note
+      ? `Mix ready. ${mix.note}`
+      : 'Mix ready. Adjust your sound or generate the song.'
   } catch (error) {
     if (state.aiAbortController === controller) {
       statusEl.textContent =
@@ -225,19 +286,28 @@ async function handleComposeAiMix(): Promise<void> {
 }
 
 function handleGenerateSong(): void {
-  if (!state.activeRun || !state.mixApproved || renderer.isRendering) return
-  invalidateRender()
-
-  const activeRunName = state.activeRun.name
+  if (!state.activeRun || renderer.isRendering) return
   const plan = currentPlan()
+  if (!plan.parts.length || plan.tooLong) return
+
+  invalidateRender()
+  const activeRunName = state.activeRun.name
+  const activeRunDate = state.activeRun.date
   getElement('generate').disabled = true
 
   renderer.start(plan, {
     onProgress: (text) => {
       getElement('progress').textContent = text
     },
-    onComplete: (wavUrl) => {
-      showRenderedTrack(activeRunName, plan, wavUrl)
+    onComplete: ({ wavBlobUrl, wavBlob, peaks }) => {
+      showRenderedTrack({
+        runName: activeRunName,
+        runDate: activeRunDate,
+        plan,
+        wavBlobUrl,
+        wavBlob,
+        peaks,
+      })
     },
     onError: (message) => {
       resetPlayerUi()
@@ -247,19 +317,146 @@ function handleGenerateSong(): void {
   })
 }
 
-async function handleFileImport(): Promise<void> {
-  const fileInput = getElement('file')
+function triggerDownload(result: MediaExportResult): void {
+  const url = URL.createObjectURL(result.blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = result.filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 5_000)
+}
+
+async function handleExportReel(): Promise<void> {
+  const ctx = getActiveTrackContext()
+  if (!ctx) return
+  cancelPendingExport()
+
+  const format = (
+    getElement('reelFormat').value === 'vertical' ? 'vertical' : 'square'
+  ) as ReelFormat
+  const lengthRaw = getElement('reelLength').value
+  const maxSeconds = lengthRaw === 'full' ? null : Number(lengthRaw)
+
+  const controller = new AbortController()
+  mediaExportAbort = controller
+  getElement('reelBtn').disabled = true
+  getElement('compressedBtn').disabled = true
+  getElement('reelCancel').hidden = false
+
+  try {
+    const result = await exportRunReel({
+      runName: ctx.runName,
+      runDate: ctx.runDate,
+      plan: ctx.plan,
+      wavBlob: ctx.wavBlob,
+      peaks: ctx.peaks,
+      format,
+      maxSeconds: Number.isFinite(maxSeconds) ? maxSeconds : null,
+      signal: controller.signal,
+      onProgress: (message) => {
+        getElement('reelStatus').textContent = message
+      },
+    })
+    triggerDownload(result)
+    getElement('reelStatus').textContent = `Downloaded ${result.filename}.`
+  } catch (error) {
+    getElement('reelStatus').textContent = formatErrorMessage(error, 'Could not export Run Reel.')
+  } finally {
+    if (mediaExportAbort === controller) {
+      mediaExportAbort = null
+      getElement('reelBtn').disabled = false
+      getElement('compressedBtn').disabled = false
+      getElement('reelCancel').hidden = true
+    }
+  }
+}
+
+async function handleExportCompressedAudio(): Promise<void> {
+  const ctx = getActiveTrackContext()
+  if (!ctx) return
+  cancelPendingExport()
+
+  const controller = new AbortController()
+  mediaExportAbort = controller
+  getElement('reelBtn').disabled = true
+  getElement('compressedBtn').disabled = true
+  getElement('reelCancel').hidden = false
+
+  try {
+    const genreLabel = MUSIC_OPTIONS.genre.choices[ctx.plan.genre]
+    const result = await exportCompressedAudio(
+      ctx.wavBlob,
+      ctx.runName,
+      genreLabel,
+      ctx.plan.duration,
+      controller.signal,
+      (message) => {
+        getElement('reelStatus').textContent = message
+      },
+    )
+    triggerDownload(result)
+    getElement('reelStatus').textContent = `Downloaded ${result.filename}.`
+  } catch (error) {
+    getElement('reelStatus').textContent = formatErrorMessage(
+      error,
+      'Could not export compressed audio.',
+    )
+  } finally {
+    if (mediaExportAbort === controller) {
+      mediaExportAbort = null
+      getElement('reelBtn').disabled = false
+      getElement('compressedBtn').disabled = false
+      getElement('reelCancel').hidden = true
+    }
+  }
+}
+
+async function importWorkoutFile(file: File): Promise<void> {
   const requestId = ++state.requestVersion
   try {
-    const file = fileInput.files?.[0]
-    if (!file) return
     setNotice('Reading workout…')
     const sessions = await importRuns(file)
     if (requestId === state.requestVersion) showRuns(sessions, 'Imported · local only')
   } catch (error) {
     if (requestId === state.requestVersion) setNotice(formatErrorMessage(error))
+  }
+}
+
+async function handleFileImport(): Promise<void> {
+  const fileInput = getElement('file')
+  try {
+    const file = fileInput.files?.[0]
+    if (!file) return
+    await importWorkoutFile(file)
   } finally {
     fileInput.value = ''
+  }
+}
+
+function handleBuildPacerWorkout(): void {
+  try {
+    setNotice('')
+    const session = buildWorkoutFromForm()
+    showRuns([session], 'Workout pacer · local only')
+    if (state.activeRun) {
+      state.chosenLaps = state.activeRun.laps.map(() => true)
+      applyTimingSetting(1) // Match cadence
+      drawActiveRunLaps(false)
+      getElement('mixStatus').textContent =
+        'Pacer workout loaded with all laps selected and tempo locked to target cadence.'
+    }
+  } catch (error) {
+    setNotice(formatErrorMessage(error, 'Check your workout pacer inputs.'))
+  }
+}
+
+function handleExportPacerJson(): void {
+  try {
+    setNotice('')
+    const session = buildWorkoutFromForm()
+    downloadWorkoutJson(session)
+  } catch (error) {
+    setNotice(formatErrorMessage(error, 'Check your workout pacer inputs.'))
   }
 }
 
@@ -303,6 +500,77 @@ async function handleAccountAction(authPath: '/connect' | '/strava/connect'): Pr
   }
 }
 
+function restoreSavedAiFields(): void {
+  try {
+    const savedEndpoint = sessionStorage.getItem(AI_ENDPOINT_STORAGE_KEY)
+    const savedModel = sessionStorage.getItem(AI_MODEL_STORAGE_KEY)
+    if (savedEndpoint) getElement('endpoint').value = savedEndpoint
+    if (savedModel) getElement('model').value = savedModel
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+function bindDragAndDrop(): void {
+  let dragDepth = 0
+  document.addEventListener('dragenter', (event) => {
+    if (!event.dataTransfer?.types.includes('Files')) return
+    event.preventDefault()
+    dragDepth++
+    document.body.classList.add('drag-over')
+  })
+  document.addEventListener('dragover', (event) => {
+    if (!event.dataTransfer?.types.includes('Files')) return
+    event.preventDefault()
+  })
+  document.addEventListener('dragleave', () => {
+    if (dragDepth > 0 && --dragDepth === 0) {
+      document.body.classList.remove('drag-over')
+    }
+  })
+  document.addEventListener('drop', (event) => {
+    dragDepth = 0
+    document.body.classList.remove('drag-over')
+    const file = event.dataTransfer?.files?.[0]
+    if (!file) return
+    event.preventDefault()
+    void importWorkoutFile(file)
+  })
+}
+
+function bindKeyboardShortcuts(): void {
+  document.addEventListener('keydown', (event) => {
+    if (getElement('player').hidden) return
+    const target = event.target as HTMLElement | null
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'SELECT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'BUTTON' ||
+        target.tagName === 'A')
+    ) {
+      return
+    }
+
+    if (event.code === 'Space') {
+      event.preventDefault()
+      const audio = getElement('audio')
+      if (audio.paused) {
+        void audio.play().catch(() => {})
+      } else {
+        audio.pause()
+      }
+    } else if (event.code === 'ArrowLeft') {
+      event.preventDefault()
+      jumpRelativeLap(-1)
+    } else if (event.code === 'ArrowRight') {
+      event.preventDefault()
+      jumpRelativeLap(1)
+    }
+  })
+}
+
 function initializeLocalMode(): void {
   if (!document.documentElement.hasAttribute('data-local')) return
 
@@ -336,19 +604,25 @@ function bindEvents(): void {
   }
   getElement('apply').onclick = () => void handleApplyTimeWindow()
   getElement('prefs').onchange = () => {
-    if (state.activeRun) refreshSelection(Boolean(state.aiAbortController))
+    if (state.activeRun) refreshSelection(false)
   }
   getElement('main').onclick = selectMainLaps
   getElement('all').onclick = () => {
     state.chosenLaps.fill(true)
-    refreshSelection()
+    refreshSelection(true)
   }
   getElement('none').onclick = () => {
     state.chosenLaps.fill(false)
-    refreshSelection()
+    refreshSelection(true)
   }
+  getElement('autoMix').onclick = handleAutoMix
   getElement('compose').onclick = () => void handleComposeAiMix()
   getElement('generate').onclick = handleGenerateSong
+  getElement('reelBtn').onclick = () => void handleExportReel()
+  getElement('reelCancel').onclick = cancelPendingExport
+  getElement('compressedBtn').onclick = () => void handleExportCompressedAudio()
+  getElement('buildWorkout').onclick = handleBuildPacerWorkout
+  getElement('exportWorkoutJson').onclick = handleExportPacerJson
   getElement('upload').onclick = () => getElement('file').click()
   getElement('file').onchange = () => void handleFileImport()
   getElement('sync').onclick = () => void handleSyncRuns()
@@ -358,7 +632,10 @@ function bindEvents(): void {
 
 function bootstrap(): void {
   mountSoundControls()
+  restoreSavedAiFields()
   bindEvents()
+  bindDragAndDrop()
+  bindKeyboardShortcuts()
   getElement('end').value = getLocalIsoDate()
   showRuns(SAMPLE_RUNS, 'Sample runs')
   initializeLocalMode()

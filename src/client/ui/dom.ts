@@ -2,11 +2,45 @@ import type { SettingKey } from '../../shared/music.js'
 
 type ElementMap = {
   audio: HTMLAudioElement
+  waveform: HTMLCanvasElement
   download: HTMLAnchorElement
   trim: HTMLDetailsElement
-} & Record<'file' | 'end' | 'from' | 'to' | 'endpoint' | 'key' | 'model', HTMLInputElement> &
+  aiPanel: HTMLDetailsElement
+  builderPanel: HTMLDetailsElement
+  reelFormat: HTMLSelectElement
+  reelLength: HTMLSelectElement
+} & Record<
+  | 'file'
+  | 'end'
+  | 'from'
+  | 'to'
+  | 'endpoint'
+  | 'aiKey'
+  | 'model'
+  | 'buildName'
+  | 'buildWarmUp'
+  | 'buildReps'
+  | 'buildWork'
+  | 'buildCadence'
+  | 'buildPace'
+  | 'buildRecovery'
+  | 'buildCoolDown',
+  HTMLInputElement
+> &
   Record<
-    'strava' | 'account' | 'generate' | 'apply' | 'main' | 'sync' | 'compose',
+    | 'strava'
+    | 'account'
+    | 'generate'
+    | 'apply'
+    | 'main'
+    | 'sync'
+    | 'compose'
+    | 'autoMix'
+    | 'buildWorkout'
+    | 'exportWorkoutJson'
+    | 'reelBtn'
+    | 'reelCancel'
+    | 'compressedBtn',
     HTMLButtonElement
   > &
   Record<SettingKey, HTMLSelectElement>

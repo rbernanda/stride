@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { FitEncoder, FitBaseType } from 'fit-file-parser/encoder'
 import { readFile } from 'node:fs/promises'
+
 test('COROS missing distance and expired session', async ({ page }) => {
   await page.route('**/status', (route) => route.fulfill({ json: { connected: true } }))
   await page.route('**/runs?**', (route) =>
@@ -18,7 +19,10 @@ test('COROS missing distance and expired session', async ({ page }) => {
   await expect(page.locator('#account')).toHaveText('Connect COROS')
   await expect(page.locator('#range')).toBeHidden()
 })
-test('AI mix, private request, playback interruption and download', async ({ page }) => {
+
+test('instant render without AI, auto-mix, waveform scrubber, optional AI mix and download', async ({
+  page,
+}) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.route('https://ai.example/**', async (route) => {
@@ -37,28 +41,52 @@ test('AI mix, private request, playback interruption and download', async ({ pag
         choices: [
           {
             message: {
-              content: JSON.stringify({ genre: 'House', energy: 'Steady', bass: 'Light' }),
+              content: JSON.stringify({
+                genre: 'House',
+                energy: 'Steady',
+                bass: 'Light',
+                mood: 'Euphoric',
+                key: 'A minor',
+                note: 'Crisp four-on-the-floor lift.',
+              }),
             },
           },
         ],
       },
     })
   })
+
   await page.goto('/')
-  await expect(page.locator('#generate')).toBeDisabled()
+  // Instant generation works immediately without AI setup
+  await expect(page.locator('#generate')).toBeEnabled()
+  await page.click('#autoMix')
+  await expect(page.locator('#mixStatus')).toContainText('Auto-mix')
+
+  // Switch chart metrics
+  await page.click('#metricTabs button:has-text("Pace")')
+  await expect(page.locator('#chart')).toHaveAttribute('aria-label', 'Laps by pace')
+
+  // Optional AI Creative Director mix
+  await page.click('#aiPanel summary')
   await page.fill('#endpoint', 'https://ai.example/v1')
   await page.fill('#model', 'test-model')
-  await page.fill('#key', 'temporary')
+  await page.fill('#aiKey', 'temporary')
   await page.click('#compose')
-  await expect(page.locator('#key')).toHaveValue('')
+  await expect(page.locator('#aiKey')).toHaveValue('')
   await expect(page.locator('#genre')).toHaveValue('2')
+  await expect(page.locator('#mood')).toHaveValue('1')
+  await expect(page.locator('#key')).toHaveValue('1')
+  await expect(page.locator('#mixStatus')).toContainText('Crisp four-on-the-floor lift.')
+
   await page.selectOption('#length', '1')
   for (const voice of ['0', '1']) {
     await page.selectOption('#voice', voice)
     await page.click('#generate')
     await expect(page.locator('#player')).toBeVisible({ timeout: 30000 })
+    await expect(page.locator('#waveform')).toBeVisible()
+    await expect(page.locator('#nowPlaying')).toContainText('Lap')
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download')])
-    expect(download.suggestedFilename()).toBe('Stride.wav')
+    expect(download.suggestedFilename()).toBe('hill-repeats-house.wav')
     const data = await readFile(await download.path())
     expect(data.toString('ascii', 0, 4)).toBe('RIFF')
     expect(data.length).toBeGreaterThan(7_000_000)
@@ -69,6 +97,21 @@ test('AI mix, private request, playback interruption and download', async ({ pag
   await expect(page.locator('#generate')).toBeDisabled()
   expect(errors).toEqual([])
 })
+
+test('workout pacer builder creates a cadence-locked interval session', async ({ page }) => {
+  await page.goto('/')
+  await page.click('#builderPanel summary')
+  await page.fill('#buildName', 'Threshold 3x2')
+  await page.fill('#buildReps', '3')
+  await page.fill('#buildWork', '2:00')
+  await page.fill('#buildCadence', '184')
+  await page.click('#buildWorkout')
+  await expect(page.locator('#name')).toHaveText('Threshold 3x2')
+  await expect(page.locator('#timing')).toHaveValue('1')
+  await expect(page.locator('#count')).toContainText('7 of 7 laps selected')
+  await expect(page.locator('#generate')).toBeEnabled()
+})
+
 const fit = new FitEncoder()
   .writeMessage(
     19,
@@ -105,6 +148,7 @@ for (const [ext, buffer] of Object.entries(files))
     await expect(page.locator('#total')).toContainText('1.00 km · 5:00')
     await expect(page.locator('#date')).toHaveText('2026-01-01')
   })
+
 test('public build under a subpath runs without a local COROS session', async ({ page }) => {
   const paths: string[] = []
   await page.route('**/*', async (route) => {
@@ -120,6 +164,7 @@ test('public build under a subpath runs without a local COROS session', async ({
   expect(paths).not.toContain('/status')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
+
 test('oversized plans are blocked before a model request', async ({ page }) => {
   await page.goto('/')
   await page.setInputFiles('#file', {
@@ -175,6 +220,7 @@ test('Strava API activities stay out of AI requests', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('#account')).toHaveText('Disconnect Strava')
   await expect(page.locator('#origin')).toContainText('Garmin Example')
+  await page.click('#aiPanel summary')
   await page.fill('#endpoint', 'https://ai.example/v1')
   await page.fill('#model', 'fixture')
   await page.click('#compose')

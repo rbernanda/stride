@@ -31,6 +31,13 @@ export function readSoundSettings(): Settings {
 
 export function applyAiMixSettings(mix: AiMixSettings): void {
   for (const key of AI_MIX_KEYS) {
-    getElement(key).value = String(mix[key])
+    const value = mix[key]
+    if (value !== undefined) {
+      getElement(key).value = String(value)
+    }
   }
+}
+
+export function applyTimingSetting(timingIndex: number): void {
+  getElement('timing').value = String(timingIndex)
 }

@@ -7,20 +7,53 @@ import {
   suggestMix,
 } from '../../dist/client/services/ai.js'
 import { arrange } from '../../dist/shared/arrangement.js'
-import type { Settings } from '../../dist/shared/music.js'
+import { DEFAULT_SETTINGS, type Settings } from '../../dist/shared/music.js'
 import type { Lap } from '../../dist/shared/workout.js'
 
 const sampleLap: Lap = [1, 300, 152, 180, 170, 2]
-const settings: Settings = { genre: 0, energy: 0, timing: 0, voice: 1, bass: 1, length: 1 }
+const settings: Settings = {
+  ...DEFAULT_SETTINGS,
+  genre: 0,
+  energy: 0,
+  timing: 0,
+  voice: 1,
+  bass: 1,
+  length: 1,
+}
 
-test('AI output is restricted to supported menu choices and strips reasoning blocks', () => {
+test('AI output accepts minimal 3-key JSON and rich Creative Director JSON while stripping reasoning', () => {
   assert.deepEqual(
     parseMix(
       '<think>analyzing pace</think>\n```json\n{"genre":"House","energy":"Steady","bass":"Light"}\n```',
     ),
     { genre: 2, energy: 1, bass: 2 },
   )
+
+  assert.deepEqual(
+    parseMix(
+      JSON.stringify({
+        genre: 'Synthwave',
+        energy: 'Race day',
+        bass: 'Balanced',
+        mood: 'Euphoric',
+        key: 'D minor',
+        note: 'Bright analog arps for progressive surges.',
+      }),
+    ),
+    {
+      genre: 3,
+      energy: 0,
+      bass: 1,
+      mood: 1,
+      key: 2,
+      note: 'Bright analog arps for progressive surges.',
+    },
+  )
+
   assert.throws(() => parseMix('{"genre":"invalid","energy":"Steady","bass":"Light"}'))
+  assert.throws(() =>
+    parseMix('{"genre":"House","energy":"Steady","bass":"Light","mood":"Nonexistent"}'),
+  )
 })
 
 test('AI endpoint rejects non-HTTPS remote URLs and URLs with credentials or queries', async () => {

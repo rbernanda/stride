@@ -36,16 +36,43 @@
       <button id="upload">Import workout</button
       ><input type="file" id="file" accept=".json,.fit,.tcx,.gpx,.xml" hidden />
       <p class="hint">
-        Import Garmin FIT, TCX, Strava GPX, Apple Health export.xml or Stride JSON. Unzip archives
-        first.
+        Import or drop Garmin FIT, TCX, Strava GPX, Apple Health export.xml or Stride JSON. Unzip
+        archives first.
       </p>
+      <details id="builderPanel">
+        <summary>Build a workout pacer</summary>
+        <p class="hint">
+          Design an upcoming interval session to render a cadence-locked training mix.
+        </p>
+        <div class="builder-grid">
+          <label>Workout name<input id="buildName" value="5×3 min Cadence Intervals" /></label>
+          <label>Warm-up (m:ss)<input id="buildWarmUp" value="5:00" /></label>
+          <label>Work reps<input id="buildReps" type="number" min="1" max="20" value="5" /></label>
+          <label>Work lap (m:ss)<input id="buildWork" value="3:00" /></label>
+          <label
+            >Target cadence (SPM)<input
+              id="buildCadence"
+              type="number"
+              min="120"
+              max="220"
+              value="180"
+          /></label>
+          <label>Work pace (/km)<input id="buildPace" value="4:30" /></label>
+          <label>Recovery (m:ss)<input id="buildRecovery" value="1:30" /></label>
+          <label>Cool-down (m:ss)<input id="buildCoolDown" value="4:00" /></label>
+        </div>
+        <div class="tools builder-actions">
+          <button id="buildWorkout">Create workout</button>
+          <button id="exportWorkoutJson" type="button">Save JSON</button>
+        </div>
+      </details>
       <details>
         <summary>Data & privacy</summary>
         <p class="hint">
-          Files and audio stay in this tab. For Strava sign-in, no activity data goes to AI. For
-          other sources, only the selected duration, section count and average pace go to your AI
-          provider. Local COROS sign-in stores tokens in server memory for up to one idle hour.
-          Disconnect to clear them.
+          Files, audio and Run Reels stay in this tab. For Strava sign-in, no activity data goes to
+          AI. For other sources, only the selected duration, section count and average pace go to
+          your optional AI provider. Local COROS sign-in stores tokens in server memory for up to
+          one idle hour. Disconnect to clear them.
           <a href="./THIRD_PARTY_NOTICES.txt">Dependency notices</a>
         </p>
       </details>
@@ -54,7 +81,10 @@
       <p id="notice" role="alert"></p>
       <div id="studio">
         <div class="hero panel">
-          <small id="date"></small>
+          <div class="line">
+            <small id="date"></small>
+            <div id="metricTabs" class="metric-tabs" role="group" aria-label="Chart metric"></div>
+          </div>
           <p class="hint" id="origin" hidden></p>
           <h1 id="name"></h1>
           <p id="total"></p>
@@ -78,42 +108,49 @@
         <details id="segments">
           <summary>Review laps and adjust selection</summary>
           <p class="hint">
-            Height shows average heart rate. Click any bar or tick a lap to include it. Main efforts
-            selects work laps before the cool-down. Unclassified runs start with all laps selected.
+            Click any bar or tick a lap to include it. Main efforts selects work laps before the
+            cool-down. Unclassified runs start with all laps selected. Warm-up, work, recovery and
+            cool-down laps dynamically shape the arrangement.
           </p>
           <div id="details"></div>
         </details>
         <div class="panel">
-          <h2>Connect your AI</h2>
-          <p class="hint">
-            Use an OpenAI-compatible provider that allows browser requests. Your model chooses
-            style, energy and bass. You can adjust its mix before rendering.
-          </p>
-          <div class="settings ai">
-            <label
-              >API base URL<input
-                type="url"
-                autocomplete="off"
-                id="endpoint"
-                placeholder="https://example.com/v1"
-            /></label>
-            <label>Model<input id="model" autocomplete="off" placeholder="Model ID" /></label>
-            <label
-              >Access token<input
-                id="key"
-                type="password"
-                autocomplete="off"
-                placeholder="If required"
-            /></label>
+          <div class="line sound-header">
+            <h2>Choose your sound</h2>
+            <button id="autoMix" type="button">Auto-mix</button>
           </div>
-          <p class="hint">
-            Use a trusted endpoint and a temporary, limited token. Stride sends it directly to that
-            endpoint and clears the field on request. Provider charges may apply.
-          </p>
-          <button id="compose">Create AI mix</button>
           <p role="status" id="mixStatus"></p>
-          <h2>Choose your sound</h2>
           <div id="prefs" class="settings"></div>
+          <details id="aiPanel">
+            <summary>Optional: Connect your AI for a custom mix</summary>
+            <p class="hint">
+              Use an OpenAI-compatible provider that allows browser requests. Your model suggests
+              style, energy, bass, mood, key and a short mix note. You can adjust any control before
+              rendering.
+            </p>
+            <div class="settings ai">
+              <label
+                >API base URL<input
+                  type="url"
+                  autocomplete="off"
+                  id="endpoint"
+                  placeholder="https://example.com/v1"
+              /></label>
+              <label>Model<input id="model" autocomplete="off" placeholder="Model ID" /></label>
+              <label
+                >Access token<input
+                  id="aiKey"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="If required"
+              /></label>
+            </div>
+            <p class="hint">
+              Use a trusted endpoint and a temporary, limited token. Stride sends it directly to
+              that endpoint and clears the token field on request. Provider charges may apply.
+            </p>
+            <button id="compose">Create AI mix</button>
+          </details>
           <footer>
             <div>
               <b id="estimate"></b>
@@ -128,8 +165,38 @@
             <h2 id="track"></h2>
             <a id="download">Download WAV</a>
           </div>
+          <p id="nowPlaying" class="now-playing" aria-live="polite"></p>
+          <canvas
+            id="waveform"
+            class="waveform"
+            height="76"
+            aria-label="Song waveform scrubber"
+          ></canvas>
           <audio controls id="audio"></audio>
           <div id="jump"></div>
+          <div class="reel-bar">
+            <div class="tools">
+              <label class="inline-select"
+                >Reel format
+                <select id="reelFormat">
+                  <option value="square">Square 1:1</option>
+                  <option value="vertical">Vertical 9:16</option>
+                </select>
+              </label>
+              <label class="inline-select"
+                >Clip
+                <select id="reelLength">
+                  <option value="15">15s highlight</option>
+                  <option value="30">30s highlight</option>
+                  <option value="full">Full song</option>
+                </select>
+              </label>
+              <button id="reelBtn" type="button">Export Run Reel</button>
+              <button id="reelCancel" type="button" hidden>Cancel</button>
+              <button id="compressedBtn" type="button">Compressed audio</button>
+            </div>
+            <p id="reelStatus" class="hint" role="status"></p>
+          </div>
         </div>
       </div>
     </section>
