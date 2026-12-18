@@ -40,7 +40,13 @@ type ElementMap = {
     | 'exportWorkoutJson'
     | 'reelBtn'
     | 'reelCancel'
-    | 'compressedBtn',
+    | 'compressedBtn'
+    | 'themeToggle'
+    | 'loadSamples'
+    | 'emptyUpload'
+    | 'playToggle'
+    | 'prevLap'
+    | 'nextLap',
     HTMLButtonElement
   > &
   Record<SettingKey, HTMLSelectElement>
@@ -62,6 +68,7 @@ export function createElement<K extends keyof HTMLElementTagNameMap>(
 
 export function createButton(text: string, onClick: () => void): HTMLButtonElement {
   const button = createElement('button')
+  button.type = 'button'
   button.textContent = text
   button.onclick = onClick
   return button

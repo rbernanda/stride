@@ -1,46 +1,132 @@
-:root {
-  --bg-page: #f6f6f3;
-  --bg-surface: #fff;
-  --bg-input: #fafafa;
-  --bg-hero: #211d38;
-  --bg-hero-bar: #302b48;
-  --bg-hero-bar-fill: #69637f;
-  --bg-hero-btn: #37314f;
-  --bg-player: #eae6fc;
-  --bg-run-active: #eeeaff;
-  --bg-dark-btn: #211f30;
-  --bg-account-btn: #201f30;
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
 
-  --text-primary: #211f30;
-  --text-strong: #242234;
-  --text-muted: #656373;
-  --text-label: #605e6d;
-  --text-hero-subtle: #cec9e0;
-  --text-hero-total: #d9d5ea;
-  --text-hero-bar: #d1cbe6;
-  --text-danger: #9d3224;
-  --text-accent-dark: #4824b9;
-  --text-accent-status: #5238ae;
-  --text-link: #5032a7;
+  /* Core surfaces */
+  --bg-page: #f4f0e8;
+  --bg-surface: #fcfbf8;
+  --bg-inset: #ece7dc;
+  --bg-surface-hover: #f3efe6;
+  --bg-active-tint: #fbece7;
+  --bg-ink-btn: #1a1917;
+  --bg-ink-btn-hover: #2e2c28;
+  --bg-danger: #fcece9;
+  --bg-drag-overlay: rgba(244, 240, 232, 0.94);
 
-  --accent-primary: #6240d6;
-  --accent-logo: #6343df;
-  --accent-checkbox: #6043d6;
-  --accent-border: #7055dd;
-  --focus-ring: #ff886e;
+  /* Telemetry stage (recessed track carbon) */
+  --bg-hero: #171614;
+  --bg-hero-slot: #252320;
+  --bg-hero-btn: #2a2825;
+  --bg-hero-btn-hover: #383531;
+  --border-hero-btn: #59554e;
+  --text-hero-primary: #faf7f0;
+  --text-hero-subtle: #b5afa4;
+  --text-hero-bar-num: #d9d4c9;
 
-  --border-default: #dad9df;
-  --border-run: #dcdce1;
-  --border-panel: #e4e3e6;
-  --border-footer: #ededee;
-  --border-lap: #eee;
-  --border-hero-btn: #564e70;
-  --border-trim-input: #aaa;
+  /* Text */
+  --text-primary: #171614;
+  --text-secondary: #4a4640;
+  --text-muted: #59554e;
+  --text-on-accent: #ffffff;
+  --text-on-ink: #fcfbf8;
+  --text-accent: #a83012;
+  --text-accent-strong: #9e2c10;
+  --text-danger: #8f1f16;
 
-  --radius-sm: 5px;
-  --radius-input: 7px;
+  /* Deliberate accent (Tartan track vermilion) */
+  --accent-fill: #b83716;
+  --accent-fill-hover: #9e2d10;
+  --accent-border: #b83716;
+  --focus-ring: #b83716;
+  --focus-ring-hero: #ff9a5c;
+
+  /* Structural borders (control borders >= 3:1 WCAG 1.4.11) */
+  --border-hairline: #ddd7cb;
+  --border-control: #7a746b;
+  --border-control-hover: #4a4640;
+  --border-danger: #b53a2e;
+
+  /* Semantic lap-mode colors (paired with text labels) */
+  --mode-work: #e85a34;
+  --mode-warmup: #dfa036;
+  --mode-recovery: #44b5ae;
+  --mode-cooldown: #8c9aa8;
+  --mode-unselected: #6b6760;
+
+  /* Waveform canvas colors */
+  --wave-bg: #f1ece2;
+  --wave-unplayed: rgba(90, 84, 76, 0.34);
+  --wave-divider: rgba(23, 22, 20, 0.16);
+  --wave-playhead: #b83716;
+
+  /* Radii hierarchy */
+  --radius-xs: 3px;
+  --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 20px;
+  --radius-lg: 14px;
 
-  --font-sans: 15px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  /* Typography */
+  --font-sans: 'Avenir Next', 'Helvetica Neue', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'Menlo', 'Monaco', monospace;
+
+  /* Elevation */
+  --shadow-stage: 0 1px 0 rgba(23, 22, 20, 0.08);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.5 5.25 7 8.75l3.5-3.5' stroke='%234A4640' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-page: #121110;
+  --bg-surface: #1b1a18;
+  --bg-inset: #242220;
+  --bg-surface-hover: #262421;
+  --bg-active-tint: #2d1e19;
+  --bg-ink-btn: #f3efe6;
+  --bg-ink-btn-hover: #dfd9cc;
+  --bg-danger: #2e1917;
+  --bg-drag-overlay: rgba(18, 17, 16, 0.94);
+
+  --bg-hero: #0d0c0b;
+  --bg-hero-slot: #1c1b19;
+  --bg-hero-btn: #252320;
+  --bg-hero-btn-hover: #33302c;
+  --border-hero-btn: #6e6a63;
+  --text-hero-primary: #faf7f0;
+  --text-hero-subtle: #b5afa4;
+  --text-hero-bar-num: #d9d4c9;
+
+  --text-primary: #f3efe6;
+  --text-secondary: #c4beb4;
+  --text-muted: #a8a298;
+  --text-on-accent: #121110;
+  --text-on-ink: #121110;
+  --text-accent: #ff7852;
+  --text-accent-strong: #ff8663;
+  --text-danger: #ff9b91;
+
+  --accent-fill: #f0643c;
+  --accent-fill-hover: #ff7852;
+  --accent-border: #f0643c;
+  --focus-ring: #ff8663;
+  --focus-ring-hero: #ff9a5c;
+
+  --border-hairline: #2f2d29;
+  --border-control: #78736b;
+  --border-control-hover: #a8a298;
+  --border-danger: #d96b60;
+
+  --mode-work: #f0643c;
+  --mode-warmup: #e5aa42;
+  --mode-recovery: #4ec4bd;
+  --mode-cooldown: #9aa8b6;
+  --mode-unselected: #6b6760;
+
+  --wave-bg: #131210;
+  --wave-unplayed: rgba(181, 175, 164, 0.28);
+  --wave-divider: rgba(243, 239, 230, 0.14);
+  --wave-playhead: #ff7852;
+
+  --shadow-stage: none;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.5 5.25 7 8.75l3.5-3.5' stroke='%23C4BEB4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }

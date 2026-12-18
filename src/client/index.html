@@ -1,205 +1,425 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta name="referrer" content="no-referrer" /><meta
-    http-equiv="Content-Security-Policy"
-    content="default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
-  /><meta name="viewport" content="width=device-width, initial-scale=1" /><link
-    rel="icon"
-    href="data:,"
-  /><title>Stride • Run to music</title>
-  <link rel="stylesheet" href="./style.css" />
-  <header>
-    <b class="logo"><i></i>Stride</b><button id="account" hidden>Connect COROS</button>
-  </header>
-  <main>
-    <aside>
-      <h2>Training sessions</h2>
-      <p id="source" class="hint">Sample runs</p>
-      <div id="range" hidden>
-        <small>30 days ending</small> <input id="end" type="date" aria-label="Last date" /><button
-          id="sync"
-        >
-          Load runs
-        </button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23171614'/%3E%3Crect x='5' y='16' width='5' height='10' rx='1.5' fill='%23DFA036'/%3E%3Crect x='13.5' y='10' width='5' height='16' rx='1.5' fill='%23E85A34'/%3E%3Crect x='22' y='6' width='5' height='20' rx='1.5' fill='%23FAF7F0'/%3E%3C/svg%3E"
+    />
+    <title>Stride | Run-to-WAV Audio Studio</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <a href="#studio-main" class="skip-link">Skip to studio</a>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <svg
+            class="brand-mark"
+            width="28"
+            height="24"
+            viewBox="0 0 28 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <rect x="1" y="12" width="6" height="11" rx="1.5" fill="var(--mode-warmup)" />
+            <rect x="10.5" y="6" width="6" height="17" rx="1.5" fill="var(--accent-fill)" />
+            <rect x="20" y="2" width="6" height="21" rx="1.5" fill="currentColor" />
+          </svg>
+          <span class="wordmark">Stride</span>
+          <span class="brand-caption">Run-to-WAV studio</span>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="themeToggle" type="button" class="theme-toggle" aria-pressed="false">
+            <svg
+              class="theme-icon theme-icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <svg
+              class="theme-icon theme-icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.6" />
+              <path
+                d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span id="themeToggleLabel">Dark</span>
+          </button>
+          <button id="account" type="button" class="account-btn" hidden>Connect COROS</button>
+        </div>
       </div>
-      <details id="stravaPanel" hidden>
-        <summary>Connect with Strava</summary>
-        <p class="hint">
-          Allow Stride to read your run names, dates, distances, devices and lap metrics through
-          Strava. Only you see these in this browser. No Strava data goes to AI. Disconnect to
-          revoke access and clear the session. Close any other open Stride tabs to clear their
-          displays.
-        </p>
-        <button id="strava">Agree and connect</button>
-      </details>
-      <div id="runs"></div>
-      <button id="upload">Import workout</button
-      ><input type="file" id="file" accept=".json,.fit,.tcx,.gpx,.xml" hidden />
-      <p class="hint">
-        Import or drop Garmin FIT, TCX, Strava GPX, Apple Health export.xml or Stride JSON. Unzip
-        archives first.
-      </p>
-      <details id="builderPanel">
-        <summary>Build a workout pacer</summary>
-        <p class="hint">
-          Design an upcoming interval session to render a cadence-locked training mix.
-        </p>
-        <div class="builder-grid">
-          <label>Workout name<input id="buildName" value="5×3 min Cadence Intervals" /></label>
-          <label>Warm-up (m:ss)<input id="buildWarmUp" value="5:00" /></label>
-          <label>Work reps<input id="buildReps" type="number" min="1" max="20" value="5" /></label>
-          <label>Work lap (m:ss)<input id="buildWork" value="3:00" /></label>
-          <label
-            >Target cadence (SPM)<input
-              id="buildCadence"
-              type="number"
-              min="120"
-              max="220"
-              value="180"
-          /></label>
-          <label>Work pace (/km)<input id="buildPace" value="4:30" /></label>
-          <label>Recovery (m:ss)<input id="buildRecovery" value="1:30" /></label>
-          <label>Cool-down (m:ss)<input id="buildCoolDown" value="4:00" /></label>
+    </header>
+
+    <main id="studio-main" class="workspace" tabindex="-1">
+      <aside class="rail" aria-label="Training sessions and workout tools">
+        <div class="rail-header">
+          <h2>Sessions</h2>
+          <p id="source" class="source-label">Sample runs</p>
         </div>
-        <div class="tools builder-actions">
-          <button id="buildWorkout">Create workout</button>
-          <button id="exportWorkoutJson" type="button">Save JSON</button>
-        </div>
-      </details>
-      <details>
-        <summary>Data & privacy</summary>
-        <p class="hint">
-          Files, audio and Run Reels stay in this tab. For Strava sign-in, no activity data goes to
-          AI. For other sources, only the selected duration, section count and average pace go to
-          your optional AI provider. Local COROS sign-in stores tokens in server memory for up to
-          one idle hour. Disconnect to clear them.
-          <a href="./THIRD_PARTY_NOTICES.txt">Dependency notices</a>
-        </p>
-      </details>
-    </aside>
-    <section>
-      <p id="notice" role="alert"></p>
-      <div id="studio">
-        <div class="hero panel">
-          <div class="line">
-            <small id="date"></small>
-            <div id="metricTabs" class="metric-tabs" role="group" aria-label="Chart metric"></div>
-          </div>
-          <p class="hint" id="origin" hidden></p>
-          <h1 id="name"></h1>
-          <p id="total"></p>
-          <div id="chart" aria-label="Laps by heart rate"></div>
-          <div class="line">
-            <div class="tools">
-              <button id="main">Main efforts</button><button id="all">All laps</button
-              ><button id="none">Clear</button>
-            </div>
-            <small id="count"></small>
+
+        <div id="range" class="range-box" hidden>
+          <label class="field-label" for="end">30 days ending</label>
+          <div class="range-row">
+            <input id="end" type="date" aria-label="Last date" />
+            <button id="sync" type="button">Load runs</button>
           </div>
         </div>
-        <details id="trim" hidden>
-          <summary>Choose an exact time range</summary>
-          <p class="hint" id="span"></p>
-          <div class="tools">
-            <label>From <input id="from" value="0:00" /></label><label>To <input id="to" /></label
-            ><button id="apply">Use range</button><button id="restore">Recorded laps</button>
+
+        <details id="stravaPanel" class="rail-disclosure" hidden>
+          <summary>Connect with Strava</summary>
+          <div class="disclosure-body">
+            <p class="hint">
+              Allow Stride to read your run names, dates, distances, devices, and lap metrics
+              through Strava. Only you see these in this browser. No Strava data goes to AI.
+              Disconnect to revoke access and clear the session. Close any other open Stride tabs to
+              clear their displays.
+            </p>
+            <button id="strava" type="button" class="secondary-btn">Agree and connect</button>
           </div>
         </details>
-        <details id="segments">
-          <summary>Review laps and adjust selection</summary>
-          <p class="hint">
-            Click any bar or tick a lap to include it. Main efforts selects work laps before the
-            cool-down. Unclassified runs start with all laps selected. Warm-up, work, recovery and
-            cool-down laps dynamically shape the arrangement.
+
+        <nav aria-label="Available training sessions">
+          <div id="runs" class="run-list"></div>
+        </nav>
+
+        <div class="import-block">
+          <button id="upload" type="button" class="import-btn">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M8 10.5V2.5M8 2.5 5 5.5M8 2.5l3 3M2.5 11v1.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V11"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>Import workout</span>
+          </button>
+          <input type="file" id="file" accept=".json,.fit,.tcx,.gpx,.xml" hidden />
+          <p class="hint import-hint">
+            Drop or import Garmin FIT, TCX, Strava GPX, Apple Health export.xml, or Stride JSON.
+            Unzip archives first.
           </p>
-          <div id="details"></div>
+        </div>
+
+        <details id="builderPanel" class="rail-disclosure">
+          <summary>Build a workout pacer</summary>
+          <div class="disclosure-body">
+            <p class="hint">
+              Design an upcoming interval session to render a cadence-locked training mix.
+            </p>
+            <div class="builder-grid">
+              <label>Workout name<input id="buildName" value="5×3 min Cadence Intervals" /></label>
+              <label>Warm-up (m:ss)<input id="buildWarmUp" value="5:00" /></label>
+              <label
+                >Work reps<input id="buildReps" type="number" min="1" max="20" value="5"
+              /></label>
+              <label>Work lap (m:ss)<input id="buildWork" value="3:00" /></label>
+              <label
+                >Target cadence (SPM)<input
+                  id="buildCadence"
+                  type="number"
+                  min="120"
+                  max="220"
+                  value="180"
+              /></label>
+              <label>Work pace (/km)<input id="buildPace" value="4:30" /></label>
+              <label>Recovery (m:ss)<input id="buildRecovery" value="1:30" /></label>
+              <label>Cool-down (m:ss)<input id="buildCoolDown" value="4:00" /></label>
+            </div>
+            <div class="tools builder-actions">
+              <button id="buildWorkout" type="button" class="primary-btn">Create workout</button>
+              <button id="exportWorkoutJson" type="button" class="secondary-btn">Save JSON</button>
+            </div>
+          </div>
         </details>
-        <div class="panel">
-          <div class="line sound-header">
-            <h2>Choose your sound</h2>
-            <button id="autoMix" type="button">Auto-mix</button>
+
+        <details class="rail-disclosure">
+          <summary>Data & privacy</summary>
+          <div class="disclosure-body">
+            <p class="hint">
+              Files, audio, and Run Reels stay in this tab. For Strava sign-in, no activity data
+              goes to AI. For other sources, only the selected duration, section count, and average
+              pace go to your optional AI provider. Local COROS sign-in stores tokens in server
+              memory for up to one idle hour. Disconnect to clear them.
+              <a href="./THIRD_PARTY_NOTICES.txt">Dependency notices</a>
+            </p>
           </div>
-          <p role="status" id="mixStatus"></p>
-          <div id="prefs" class="settings"></div>
-          <details id="aiPanel">
-            <summary>Optional: Connect your AI for a custom mix</summary>
-            <p class="hint">
-              Use an OpenAI-compatible provider that allows browser requests. Your model suggests
-              style, energy, bass, mood, key and a short mix note. You can adjust any control before
-              rendering.
-            </p>
-            <div class="settings ai">
-              <label
-                >API base URL<input
-                  type="url"
-                  autocomplete="off"
-                  id="endpoint"
-                  placeholder="https://example.com/v1"
-              /></label>
-              <label>Model<input id="model" autocomplete="off" placeholder="Model ID" /></label>
-              <label
-                >Access token<input
-                  id="aiKey"
-                  type="password"
-                  autocomplete="off"
-                  placeholder="If required"
-              /></label>
-            </div>
-            <p class="hint">
-              Use a trusted endpoint and a temporary, limited token. Stride sends it directly to
-              that endpoint and clears the token field on request. Provider charges may apply.
-            </p>
-            <button id="compose">Create AI mix</button>
-          </details>
-          <footer>
-            <div>
-              <b id="estimate"></b>
-              <div id="info" class="hint"></div>
-            </div>
-            <button id="generate">Generate song</button>
-          </footer>
-          <p id="progress" class="hint" role="status"></p>
+        </details>
+      </aside>
+
+      <section class="stage" aria-label="Soundtrack studio">
+        <p id="notice" class="notice" role="alert"></p>
+
+        <div id="loadingState" class="state-surface" role="status" hidden>
+          <p class="state-title">Loading recorded laps</p>
+          <p class="hint">Fetching lap splits from your connected account.</p>
         </div>
-        <div class="panel" id="player" hidden>
-          <div class="line">
-            <h2 id="track"></h2>
-            <a id="download">Download WAV</a>
-          </div>
-          <p id="nowPlaying" class="now-playing" aria-live="polite"></p>
-          <canvas
-            id="waveform"
-            class="waveform"
-            height="76"
-            aria-label="Song waveform scrubber"
-          ></canvas>
-          <audio controls id="audio"></audio>
-          <div id="jump"></div>
-          <div class="reel-bar">
-            <div class="tools">
-              <label class="inline-select"
-                >Reel format
-                <select id="reelFormat">
-                  <option value="square">Square 1:1</option>
-                  <option value="vertical">Vertical 9:16</option>
-                </select>
-              </label>
-              <label class="inline-select"
-                >Clip
-                <select id="reelLength">
-                  <option value="15">15s highlight</option>
-                  <option value="30">30s highlight</option>
-                  <option value="full">Full song</option>
-                </select>
-              </label>
-              <button id="reelBtn" type="button">Export Run Reel</button>
-              <button id="reelCancel" type="button" hidden>Cancel</button>
-              <button id="compressedBtn" type="button">Compressed audio</button>
-            </div>
-            <p id="reelStatus" class="hint" role="status"></p>
+
+        <div id="emptyState" class="state-surface" hidden>
+          <p class="state-title">No runs in this window</p>
+          <p class="hint">
+            Adjust the end date in Sessions, import a watch file, or load the built-in sample
+            sessions.
+          </p>
+          <div class="tools state-actions">
+            <button id="loadSamples" type="button" class="primary-btn">Load sample runs</button>
+            <button id="emptyUpload" type="button" class="secondary-btn">Import workout</button>
           </div>
         </div>
+
+        <div id="studio">
+          <article class="hero" aria-label="Active workout telemetry">
+            <div class="hero-top">
+              <div class="hero-meta">
+                <small id="date" class="mono-meta"></small>
+                <span id="origin" class="origin-tag" hidden></span>
+              </div>
+              <div id="metricTabs" class="metric-tabs" role="group" aria-label="Chart metric"></div>
+            </div>
+
+            <div class="hero-headline">
+              <h1 id="name"></h1>
+              <p id="total" class="hero-total"></p>
+            </div>
+
+            <div class="chart-meta-bar">
+              <div id="modeLegend" class="mode-legend" aria-label="Lap mode colors"></div>
+              <p id="lapInspector" class="lap-inspector" aria-live="polite"></p>
+            </div>
+
+            <div id="chart" class="lap-chart" aria-label="Laps by heart rate"></div>
+
+            <div class="hero-bottom">
+              <div class="tools">
+                <button id="main" type="button" class="hero-btn">Main efforts</button>
+                <button id="all" type="button" class="hero-btn">All laps</button>
+                <button id="none" type="button" class="hero-btn">Clear</button>
+              </div>
+              <small id="count" class="lap-count"></small>
+            </div>
+          </article>
+
+          <div class="precision-stack">
+            <details id="trim" class="stage-disclosure" hidden>
+              <summary>Choose an exact time range</summary>
+              <div class="disclosure-body">
+                <p class="hint" id="span"></p>
+                <div class="tools trim-tools">
+                  <label>From <input id="from" value="0:00" /></label>
+                  <label>To <input id="to" /></label>
+                  <button id="apply" type="button" class="secondary-btn">Use range</button>
+                  <button id="restore" type="button" class="secondary-btn">Recorded laps</button>
+                </div>
+              </div>
+            </details>
+
+            <details id="segments" class="stage-disclosure">
+              <summary>Review laps and adjust selection</summary>
+              <div class="disclosure-body">
+                <p class="hint">
+                  Click any bar or tick a lap to include it. Main efforts selects work laps before
+                  the cool-down. Unclassified runs start with all laps selected. Warm-up, work,
+                  recovery, and cool-down laps shape the musical dynamics.
+                </p>
+                <div id="details" class="lap-table"></div>
+              </div>
+            </details>
+          </div>
+
+          <section class="console" aria-label="Sound and arrangement controls">
+            <div class="console-header">
+              <div>
+                <h2>Choose your sound</h2>
+                <p class="console-subtitle">
+                  Tune style, energy, mood, and tempo, or match them directly to your selected laps.
+                </p>
+              </div>
+              <button id="autoMix" type="button" class="automix-btn">Auto-mix</button>
+            </div>
+
+            <p role="status" id="mixStatus" class="mix-status"></p>
+
+            <div id="prefs" class="settings"></div>
+
+            <details id="aiPanel" class="ai-disclosure">
+              <summary>Optional: Connect your AI for a custom mix</summary>
+              <div class="disclosure-body">
+                <p class="hint">
+                  Use an OpenAI-compatible provider that allows browser requests. Your model
+                  suggests style, energy, bass, mood, key, and a short mix note. You can adjust any
+                  control before rendering.
+                </p>
+                <div class="settings ai">
+                  <label
+                    >API base URL<input
+                      type="url"
+                      autocomplete="off"
+                      id="endpoint"
+                      placeholder="https://api.example.com/v1"
+                  /></label>
+                  <label
+                    >Model<input
+                      id="model"
+                      autocomplete="off"
+                      placeholder="e.g. llama3.2 or gpt-4o-mini"
+                  /></label>
+                  <label
+                    >Access token<input
+                      id="aiKey"
+                      type="password"
+                      autocomplete="off"
+                      placeholder="If required"
+                  /></label>
+                </div>
+                <p class="hint">
+                  Use a trusted endpoint and a temporary, limited token. Stride sends it directly to
+                  that endpoint and clears the token field on request. Provider charges may apply.
+                </p>
+                <button id="compose" type="button" class="ink-btn">Create AI mix</button>
+              </div>
+            </details>
+
+            <div class="render-bar">
+              <div class="render-summary">
+                <b id="estimate" class="estimate-readout"></b>
+                <div id="info" class="hint render-info"></div>
+              </div>
+              <button id="generate" type="button" class="primary-btn generate-btn">
+                Generate song
+              </button>
+            </div>
+            <p id="progress" class="progress-status" role="status"></p>
+          </section>
+
+          <section class="master-deck" id="player" aria-label="Rendered track player" hidden>
+            <div class="deck-header">
+              <div class="deck-title-group">
+                <span class="deck-kicker">Rendered stereo WAV</span>
+                <h2 id="track"></h2>
+              </div>
+              <a id="download" class="primary-btn download-btn">Download WAV</a>
+            </div>
+
+            <div class="transport-bar">
+              <div class="transport-controls">
+                <button
+                  id="playToggle"
+                  type="button"
+                  class="ink-btn transport-play"
+                  aria-label="Play audio"
+                >
+                  Play
+                </button>
+                <button
+                  id="prevLap"
+                  type="button"
+                  class="secondary-btn transport-step"
+                  aria-label="Previous lap"
+                >
+                  Prev lap
+                </button>
+                <button
+                  id="nextLap"
+                  type="button"
+                  class="secondary-btn transport-step"
+                  aria-label="Next lap"
+                >
+                  Next lap
+                </button>
+              </div>
+              <p id="nowPlaying" class="now-playing" aria-live="polite"></p>
+            </div>
+
+            <canvas
+              id="waveform"
+              class="waveform"
+              width="800"
+              height="84"
+              tabindex="0"
+              role="slider"
+              aria-label="Song waveform scrubber"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            ></canvas>
+
+            <audio controls id="audio" class="native-audio"></audio>
+
+            <div class="jump-block">
+              <span class="jump-label">Sections</span>
+              <div id="jump" class="jump-strip"></div>
+            </div>
+
+            <div class="reel-bar">
+              <h3 class="reel-heading">Run Reel & compressed audio</h3>
+              <div class="tools reel-tools">
+                <label class="inline-select"
+                  >Reel format
+                  <select id="reelFormat">
+                    <option value="square">Square 1:1</option>
+                    <option value="vertical">Vertical 9:16</option>
+                  </select>
+                </label>
+                <label class="inline-select"
+                  >Clip
+                  <select id="reelLength">
+                    <option value="15">15s highlight</option>
+                    <option value="30">30s highlight</option>
+                    <option value="full">Full song</option>
+                  </select>
+                </label>
+                <button id="reelBtn" type="button" class="ink-btn">Export Run Reel</button>
+                <button id="reelCancel" type="button" class="secondary-btn" hidden>Cancel</button>
+                <button id="compressedBtn" type="button" class="secondary-btn">
+                  Compressed audio
+                </button>
+              </div>
+              <p id="reelStatus" class="hint" role="status"></p>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="site-footer-inner">
+        <p class="footer-note">
+          Audio renders locally in your browser (32 kHz 16-bit stereo WAV). Shortcuts while playing:
+          <kbd>Space</kbd> play or pause, <kbd>←</kbd> / <kbd>→</kbd> switch laps.
+        </p>
+        <a href="./THIRD_PARTY_NOTICES.txt" class="footer-link">Dependency notices</a>
       </div>
-    </section>
-  </main>
-  <script type="module" src="./app.js"></script>
+    </footer>
+
+    <script type="module" src="./app.js"></script>
+  </body>
 </html>

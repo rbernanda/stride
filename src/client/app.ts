@@ -30,10 +30,12 @@ import {
 import {
   getActiveTrackContext,
   jumpRelativeLap,
+  redrawWaveformForTheme,
   resetPlayerUi,
   showRenderedTrack,
 } from './ui/player.js'
 import { renderRunList, setSelectedRunIndex } from './ui/run-list.js'
+import { initThemeToggle } from './ui/theme.js'
 import { buildWorkoutFromForm, downloadWorkoutJson } from './ui/workout-builder.js'
 
 const AI_ENDPOINT_STORAGE_KEY = 'stride.ai.endpoint'
@@ -113,6 +115,12 @@ function handleAutoMix(): void {
   refreshSelection(false)
 }
 
+function setStageView(view: 'studio' | 'loading' | 'empty'): void {
+  getElement('studio').hidden = view !== 'studio'
+  getElement('loadingState').hidden = view !== 'loading'
+  getElement('emptyState').hidden = view !== 'empty'
+}
+
 function showRuns(runs: Run[], label: string): void {
   state.requestVersion++
   invalidateRender()
@@ -120,16 +128,17 @@ function showRuns(runs: Run[], label: string): void {
   state.activeRun = null
   cancelPendingAi()
   getElement('mixStatus').textContent = ''
-  getElement('studio').hidden = true
+  setNotice('')
 
   renderRunList(runs, label, (index) => {
     void selectRun(index)
   })
 
   if (runs.length) {
+    setStageView('studio')
     void selectRun(0)
   } else {
-    setNotice('No runs in this period. Try a different end date.')
+    setStageView('empty')
   }
 }
 
@@ -141,13 +150,12 @@ async function selectRun(index: number): Promise<void> {
   cancelPendingAi()
   getElement('mixStatus').textContent = ''
   invalidateRender()
-  getElement('studio').hidden = true
   setNotice('')
   setSelectedRunIndex(index)
 
   try {
     if (!target.laps) {
-      setNotice('Loading recorded laps…')
+      setStageView('loading')
       const loaded = await localApi.fetchLaps(target)
       target.laps = loaded.laps
       if (loaded.device !== undefined) target.device = loaded.device
@@ -177,7 +185,7 @@ async function selectRun(index: number): Promise<void> {
         : ''
 
     getElement('name').textContent = target.name
-    getElement('studio').hidden = false
+    setStageView('studio')
 
     const mainButton = getElement('main')
     mainButton.disabled = !target.laps.some((lap) => lap[5] === LAP_MODE.work)
@@ -185,7 +193,10 @@ async function selectRun(index: number): Promise<void> {
 
     selectMainLaps()
   } catch (error) {
-    if (state.requestVersion === requestId) setNotice(formatErrorMessage(error))
+    if (state.requestVersion === requestId) {
+      setStageView('empty')
+      setNotice(formatErrorMessage(error))
+    }
   }
 }
 
@@ -624,6 +635,8 @@ function bindEvents(): void {
   getElement('buildWorkout').onclick = handleBuildPacerWorkout
   getElement('exportWorkoutJson').onclick = handleExportPacerJson
   getElement('upload').onclick = () => getElement('file').click()
+  getElement('emptyUpload').onclick = () => getElement('file').click()
+  getElement('loadSamples').onclick = () => showRuns(SAMPLE_RUNS, 'Sample runs')
   getElement('file').onchange = () => void handleFileImport()
   getElement('sync').onclick = () => void handleSyncRuns()
   getElement('account').onclick = () => void handleAccountAction('/connect')
@@ -631,6 +644,7 @@ function bindEvents(): void {
 }
 
 function bootstrap(): void {
+  initThemeToggle(() => redrawWaveformForTheme())
   mountSoundControls()
   restoreSavedAiFields()
   bindEvents()
