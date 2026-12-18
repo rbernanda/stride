@@ -75,10 +75,10 @@ CI runs the frozen install, formatting, ESLint, strict TypeScript, Node tests an
 
 The optional live smoke test uses fictional Hill repeats and requires Ollama with `deepseek-r1:latest` installed. Start `OLLAMA_HOST=127.0.0.1:11439 OLLAMA_ORIGINS=http://127.0.0.1:4391 ollama serve` in another terminal. Run `STRIDE_LIVE_OLLAMA=1 pnpm test:e2e e2e/live.spec.ts`. Loopback AI endpoints must accept JSON mode.
 
-- `src/client/model.ts` defines data contracts and menu choices. Keep option indices stable across arrangement and rendering.
-- `imports.ts` normalizes fitness files. `ai.ts` limits provider input and checks output.
-- `app.ts` coordinates selection, requests, playback and worker cancellation.
-- `arrangement.ts` weights sections by time and rounds to beats. The one-beat minimum and two-second tail make duration approximate. Plans above 305 seconds are rejected before buffer allocation.
-- `music.ts` and `render.ts` synthesize deterministic 32 kHz, 16-bit stereo PCM in a worker.
-- `src/server/` contains the local HTTP server, OAuth session handling and Strava and COROS adapters.
-- `build.mjs` bundles the static site and creates the local entry page.
+- `src/shared/` defines platform-agnostic workout schemas, lap validation, musical option contracts (keep choice order stable across arrangement and rendering), beat-aligned arrangement logic (`arrangement.ts`, which rejects plans above 305 seconds before buffer allocation), and formatting utilities.
+- `src/client/audio/` synthesizes deterministic 32 kHz, 16-bit stereo PCM WAV audio (`synth.ts`, `wav.ts`, `render.ts`) inside a dedicated Web Worker (`worker.ts`).
+- `src/client/importers/` normalizes fitness files by format (`fit.ts`, `tcx.ts`, `gpx.ts`, `apple-health.ts`, `xml.ts`).
+- `src/client/services/` handles the OpenAI-compatible AI mix client (`ai.ts`), local OAuth/workout API calls (`api.ts`), and Web Worker render cancellation (`audio-worker.ts`).
+- `src/client/ui/`, `src/client/state/`, `src/client/data/`, `src/client/styles/`, and `src/client/app.ts` manage UI rendering, studio state, sample workouts, design-token CSS, and event orchestration.
+- `src/server/` contains server configuration (`config.ts`), in-memory session storage (`session.ts`), provider adapters (`providers/coros/`, `providers/strava/`), and the loopback HTTP server (`http/`).
+- `scripts/build.mjs` bundles the static site into `dist/web/` and creates the local entry page in `dist/client/`.

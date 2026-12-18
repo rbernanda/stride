@@ -7,11 +7,12 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "tsc && node build.mjs",
+    "clean": "node -e \"import('node:fs/promises').then(fs => fs.rm('dist', { recursive: true, force: true }))\"",
+    "build": "tsc && node scripts/build.mjs",
     "start": "pnpm build && node dist/server/index.js",
     "dev": "pnpm start",
-    "lint": "tsc -p tsconfig.tests.json && eslint src e2e",
-    "test": "pnpm build && node --test test/*.test.js",
+    "lint": "pnpm build && tsc -p tsconfig.tests.json && eslint src test e2e scripts",
+    "test": "pnpm build && node --experimental-strip-types --test 'test/**/*.test.ts'",
     "test:e2e": "pnpm build && playwright test",
     "format": "prettier --write .",
     "check": "prettier --check . && pnpm lint && pnpm test"

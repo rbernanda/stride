@@ -1,0 +1,142 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font: var(--font-sans);
+  margin: 0;
+}
+
+header,
+main {
+  max-width: 1210px;
+  margin: auto;
+  padding: 0 4%;
+}
+
+header,
+.line,
+footer,
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+header {
+  height: 84px;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 26% 1fr;
+  gap: 32px;
+  padding-bottom: 48px;
+}
+
+aside {
+  padding-top: 8px;
+  min-width: 0;
+}
+
+section {
+  min-width: 0;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(30px, 4vw, 48px);
+  letter-spacing: -0.055em;
+}
+
+h2 {
+  font-size: 21px;
+  letter-spacing: -0.035em;
+}
+
+small,
+.hint,
+summary {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.hint {
+  margin-top: 9px;
+}
+
+summary {
+  cursor: pointer;
+  margin-top: 15px;
+}
+
+button,
+select,
+input,
+a {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+a,
+input,
+select {
+  cursor: pointer;
+}
+
+button,
+a,
+select,
+input[type='date'] {
+  font-weight: 600;
+  font-size: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+  text-decoration: none;
+}
+
+button:hover,
+a:hover {
+  filter: brightness(0.94);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+input {
+  accent-color: var(--accent-checkbox);
+}
+
+footer {
+  border-top: 1px solid var(--border-footer);
+  padding-top: 17px;
+}
+
+audio {
+  width: 100%;
+  margin-top: 12px;
+}
+
+[hidden] {
+  display: none !important;
+}
