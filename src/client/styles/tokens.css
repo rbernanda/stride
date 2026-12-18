@@ -1,0 +1,46 @@
+:root {
+  --bg-page: #f6f6f3;
+  --bg-surface: #fff;
+  --bg-input: #fafafa;
+  --bg-hero: #211d38;
+  --bg-hero-bar: #302b48;
+  --bg-hero-bar-fill: #69637f;
+  --bg-hero-btn: #37314f;
+  --bg-player: #eae6fc;
+  --bg-run-active: #eeeaff;
+  --bg-dark-btn: #211f30;
+  --bg-account-btn: #201f30;
+
+  --text-primary: #211f30;
+  --text-strong: #242234;
+  --text-muted: #656373;
+  --text-label: #605e6d;
+  --text-hero-subtle: #cec9e0;
+  --text-hero-total: #d9d5ea;
+  --text-hero-bar: #d1cbe6;
+  --text-danger: #9d3224;
+  --text-accent-dark: #4824b9;
+  --text-accent-status: #5238ae;
+  --text-link: #5032a7;
+
+  --accent-primary: #6240d6;
+  --accent-logo: #6343df;
+  --accent-checkbox: #6043d6;
+  --accent-border: #7055dd;
+  --focus-ring: #ff886e;
+
+  --border-default: #dad9df;
+  --border-run: #dcdce1;
+  --border-panel: #e4e3e6;
+  --border-footer: #ededee;
+  --border-lap: #eee;
+  --border-hero-btn: #564e70;
+  --border-trim-input: #aaa;
+
+  --radius-sm: 5px;
+  --radius-input: 7px;
+  --radius-md: 10px;
+  --radius-lg: 20px;
+
+  --font-sans: 15px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}

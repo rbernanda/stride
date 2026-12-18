@@ -1,475 +1,367 @@
-import { validate, mainEfforts, arrange } from './arrangement.js'
-import { options, type Settings, type Run, type Lap } from './model.js'
-import { importRuns } from './imports.js'
-import { suggest } from './ai.js'
-import { z } from 'zod'
-type Elements = {
-  audio: HTMLAudioElement
-  download: HTMLAnchorElement
-  trim: HTMLDetailsElement
-} & Record<'file' | 'end' | 'from' | 'to' | 'endpoint' | 'key' | 'model', HTMLInputElement> &
-  Record<
-    'strava' | 'account' | 'generate' | 'apply' | 'main' | 'sync' | 'compose',
-    HTMLButtonElement
-  > &
-  Record<keyof Settings, HTMLSelectElement>
-function $<K extends string>(id: K): K extends keyof Elements ? Elements[K] : HTMLElement
-function $(id: string) {
-  const element = document.getElementById(id)
-  if (!element) throw Error('Missing element ' + id)
-  return element
+import { arrange, selectMainEfforts, type ArrangementPlan } from '../shared/arrangement.js'
+import { formatDuration, formatErrorMessage, parseMinutesSeconds } from '../shared/format.js'
+import { LAP_MODE, type Run } from '../shared/workout.js'
+import { SAMPLE_RUNS } from './data/samples.js'
+import { importRuns } from './importers/index.js'
+import { suggestMix } from './services/ai.js'
+import { createLocalApi } from './services/api.js'
+import { AudioRenderController } from './services/audio-worker.js'
+import { createInitialState } from './state/store.js'
+import { applyAiMixSettings, mountSoundControls, readSoundSettings } from './ui/controls.js'
+import { getElement, getLocalIsoDate, setNotice } from './ui/dom.js'
+import { renderLapVisuals, syncLapSelectionSummary } from './ui/lap-selector.js'
+import { resetPlayerUi, showRenderedTrack } from './ui/player.js'
+import { renderRunList, setSelectedRunIndex } from './ui/run-list.js'
+
+const state = createInitialState()
+const renderer = new AudioRenderController()
+
+const localApi = createLocalApi(() => {
+  state.connected = false
+  getElement('account').textContent = 'Connect COROS'
+  getElement('range').hidden = true
+  getElement('stravaPanel').hidden = !state.stravaEnabled
+})
+
+function resetMixApproval(): void {
+  state.aiAbortController?.abort()
+  state.aiAbortController = null
+  state.mixApproved = false
+  getElement('compose').disabled = false
+  getElement('mixStatus').textContent = ''
+  getElement('generate').disabled = true
 }
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K) => document.createElement(tag)
-const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not read this file.')
-const samples: Run[] = [
-  {
-    name: 'Hill repeats',
-    date: 'Sample session',
-    laps: [
-      [1, 400, 134, 165, 140, 4],
-      ...[0, 1, 2, 3, 4].flatMap((i): Lap[] => [
-        [0.6, 180 - i * 4, 155 + i * 4, 173 + i * 3, 210 + i * 7, 2],
-        [0.14, 75, 142 + i * 3, 125, 96, 3],
-      ]),
-      [1, 440, 139, 160, 131, 5],
-    ],
-  },
-  {
-    name: 'Tempo run',
-    date: 'Sample session',
-    laps: [
-      [1, 410, 121, 169, 120, 4],
-      [2, 620, 160, 178, 181, 2],
-      [2, 592, 171, 185, 205, 2],
-      [1, 480, 144, 152, 127, 5],
-    ],
-  },
-]
-for (const [k, [name, ...choices]] of Object.entries(options)) {
-  const label = el('label'),
-    select = el('select')
-  label.textContent = name
-  select.id = k
-  choices.forEach((t, i) => select.add(new Option(t, String(i))))
-  label.append(select)
-  $('prefs').append(label)
+
+function invalidateRender(): void {
+  renderer.cancel()
+  resetPlayerUi()
 }
-let list: Run[] = [],
-  run: Run & { laps: Lap[] },
-  chosen: boolean[],
-  connected = false,
-  stravaEnabled = false,
-  version = 0,
-  job: Worker | null,
-  url: string | null
-const fmt = (x: number) =>
-  Math.floor(Math.round(x) / 60) + ':' + String(Math.round(x) % 60).padStart(2, '0')
-const msg = (x: string) => ($('notice').textContent = x)
-let request: AbortController | undefined
-let approved = false
-function resetMix() {
-  request?.abort()
-  request = undefined
-  approved = false
-  $('compose').disabled = false
-  $('mixStatus').textContent = ''
-  $('generate').disabled = true
+
+function currentPlan(): ArrangementPlan {
+  if (!state.activeRun) throw new Error('No active run selected.')
+  return arrange(state.activeRun.laps, state.chosenLaps, readSoundSettings())
 }
-function invalidate() {
-  job?.terminate()
-  job = null
-  $('progress').textContent = ''
-  $('audio').pause()
-  $('audio').removeAttribute('src')
-  $('audio').load()
-  $('download').removeAttribute('href')
-  $('player').hidden = true
-  if (url) {
-    URL.revokeObjectURL(url)
-    url = null
-  }
+
+function refreshSelection(shouldResetMix = true): void {
+  if (!state.activeRun) return
+  if (shouldResetMix) resetMixApproval()
+  invalidateRender()
+  syncLapSelectionSummary(state.chosenLaps, currentPlan(), state.mixApproved)
 }
-function button(text: string, click: () => void) {
-  const b = el('button')
-  b.textContent = text
-  b.onclick = click
-  return b
-}
-async function api(path: string, method = 'GET'): Promise<unknown> {
-  const r = await fetch(path, { method })
-  if (r.status === 401) {
-    connected = false
-    $('account').textContent = 'Connect COROS'
-    $('range').hidden = true
-    $('stravaPanel').hidden = !stravaEnabled
-    throw Error('Session expired. Connect again.')
-  }
-  const v = await r.json()
-  if (!r.ok) throw Error(v.error || 'Request failed')
-  return v
-}
-function show(data: Run[], label: string) {
-  version++
-  invalidate()
-  list = data
-  resetMix()
-  $('studio').hidden = true
-  $('source').textContent = label
-  $('runs').replaceChildren()
-  list.forEach((r, i) => {
-    const b = button(r.name, () => select(i)),
-      small = el('small')
-    small.textContent =
-      r.date +
-      ' · ' +
-      (r.summary ||
-        r.laps
-          ?.reduce((a, l) => a + l[0], 0)
-          .toFixed(2)
-          ?.concat(' km') ||
-        'Distance unavailable')
-    b.className = 'run'
-    b.append(small)
-    $('runs').append(b)
+
+function drawActiveRunLaps(): void {
+  if (!state.activeRun) return
+  renderLapVisuals(state.activeRun.laps, (index, explicitValue) => {
+    state.chosenLaps[index] = explicitValue ?? !state.chosenLaps[index]
+    refreshSelection()
   })
-  if (list.length) select(0)
-  else msg('No runs in this period. Try a different end date.')
+  refreshSelection()
 }
-async function select(i: number) {
-  const id = ++version
-  resetMix()
-  invalidate()
-  $('studio').hidden = true
-  msg('')
-  const r = list[i]
-  Array.from($('runs').children).forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)))
+
+function selectMainLaps(): void {
+  if (!state.activeRun) return
+  state.chosenLaps = selectMainEfforts(state.activeRun.laps)
+  drawActiveRunLaps()
+}
+
+function showRuns(runs: Run[], label: string): void {
+  state.requestVersion++
+  invalidateRender()
+  state.runs = runs
+  state.activeRun = null
+  resetMixApproval()
+  getElement('studio').hidden = true
+
+  renderRunList(runs, label, (index) => {
+    void selectRun(index)
+  })
+
+  if (runs.length) {
+    void selectRun(0)
+  } else {
+    setNotice('No runs in this period. Try a different end date.')
+  }
+}
+
+async function selectRun(index: number): Promise<void> {
+  const target = state.runs[index]
+  if (!target) return
+
+  const requestId = ++state.requestVersion
+  resetMixApproval()
+  invalidateRender()
+  getElement('studio').hidden = true
+  setNotice('')
+  setSelectedRunIndex(index)
+
   try {
-    if (!r.laps) {
-      msg('Loading recorded laps…')
-      const result = await api('/laps?index=' + encodeURIComponent(r.index ?? ''))
-      if (r.source === 'strava') {
-        const detail = z.object({ device: z.string(), laps: z.unknown() }).parse(result)
-        r.laps = validate(detail.laps)
-        r.device = detail.device
-      } else r.laps = validate(result)
+    if (!target.laps) {
+      setNotice('Loading recorded laps…')
+      const loaded = await localApi.fetchLaps(target)
+      target.laps = loaded.laps
+      if (loaded.device !== undefined) target.device = loaded.device
     }
-    if (version !== id) return
-    msg('')
-    run = { ...r, laps: r.laps }
-    $('trim').hidden = !((r.seconds ?? 0) > 0)
-    $('trim').open = false
-    $('span').textContent =
-      'Elapsed minutes and seconds, including pauses. Full run ' + fmt(r.seconds || 0) + '.'
-    $('from').value = '0:00'
-    $('to').value = fmt(r.seconds || 0)
-    $('date').textContent = r.date
-    $('origin').hidden = r.source !== 'strava'
-    $('origin').textContent =
-      r.source === 'strava'
-        ? 'Strava' + (r.device ? ' · ' + r.device : '') + ' · AI receives no run data'
+
+    if (state.requestVersion !== requestId) return
+
+    setNotice('')
+    state.activeRun = { ...target, laps: target.laps }
+
+    const runSeconds = target.seconds ?? 0
+    const trimPanel = getElement('trim')
+    trimPanel.hidden = !(runSeconds > 0)
+    trimPanel.open = false
+    getElement('span').textContent =
+      `Elapsed minutes and seconds, including pauses. Full run ${formatDuration(runSeconds)}.`
+    getElement('from').value = '0:00'
+    getElement('to').value = formatDuration(runSeconds)
+    getElement('date').textContent = target.date
+
+    const originHint = getElement('origin')
+    originHint.hidden = target.source !== 'strava'
+    originHint.textContent =
+      target.source === 'strava'
+        ? `Strava${target.device ? ` · ${target.device}` : ''} · AI receives no run data`
         : ''
-    $('name').textContent = r.name
-    $('studio').hidden = false
-    $('main').disabled = !r.laps.some((a) => a[5] === 2)
-    $('main').title = $('main').disabled ? 'No work laps tagged' : ''
-    main()
-  } catch (e) {
-    if (version === id) msg(message(e))
+
+    getElement('name').textContent = target.name
+    getElement('studio').hidden = false
+
+    const mainButton = getElement('main')
+    mainButton.disabled = !target.laps.some((lap) => lap[5] === LAP_MODE.work)
+    mainButton.title = mainButton.disabled ? 'No work laps tagged' : ''
+
+    selectMainLaps()
+  } catch (error) {
+    if (state.requestVersion === requestId) setNotice(formatErrorMessage(error))
   }
 }
-$('restore').onclick = () => select(list.findIndex((r) => r.index === run.index))
-$('apply').onclick = async () => {
-  const parse = (v: string) =>
-    /^\d+:[0-5]\d$/.test(v) ? Number(v.split(':')[0]) * 60 + Number(v.split(':')[1]) : NaN
-  const a = parse($('from').value),
-    b = parse($('to').value)
-  if (!(a >= 0 && b > a && b <= (run.seconds ?? 0)))
-    return msg('Enter a valid range in minutes and seconds, such as 2:00 to 5:30.')
-  const id = version
-  $('apply').disabled = true
-  msg('Reading COROS interval…')
-  try {
-    const l = validate(await api('/window?index=' + run.index + '&from=' + a + '&to=' + b))
-    if (id !== version) return
-    run.laps = l
-    chosen = l.map(() => true)
-    $('main').disabled = true
-    $('date').textContent = run.date + ' · ' + fmt(a) + ' – ' + fmt(b)
-    msg('')
-    draw()
-  } catch (e) {
-    if (id === version) msg(message(e))
-  } finally {
-    $('apply').disabled = false
-  }
-}
-function main() {
-  chosen = mainEfforts(run.laps)
-  draw()
-}
-function draw() {
-  $('chart').replaceChildren()
-  $('details').replaceChildren()
-  run.laps.forEach(([km, sec, hr, spm, , mode], i) => {
-    const kind = { 2: 'Work', 3: 'Recovery', 4: 'Warm-up', 5: 'Cool-down' }[mode] || 'Lap'
-    const b = button('', () => {
-        chosen[i] = !chosen[i]
-        refresh()
-      }),
-      fill = el('span'),
-      num = el('em')
-    b.className = 'bar'
-    fill.style.height = Math.min(81, Math.max(14, ((hr || 110) - 65) * 0.71)) + '%'
-    num.textContent = String(i + 1)
-    b.append(fill, num)
-    b.title =
-      i +
-      1 +
-      ' · ' +
-      kind +
-      ' · ' +
-      km.toFixed(2) +
-      ' km · ' +
-      fmt(sec) +
-      ' · ' +
-      (hr || '—') +
-      ' bpm'
-    b.setAttribute('aria-label', b.title)
-    $('chart').append(b)
-    const label = el('label'),
-      c = el('input'),
-      sm = el('small')
-    label.className = 'lap'
-    c.type = 'checkbox'
-    c.onchange = () => {
-      chosen[i] = c.checked
-      refresh()
-    }
-    sm.textContent =
-      km.toFixed(2) + ' km · ' + fmt(sec) + ' · ' + (hr || '—') + ' bpm · ' + (spm || '—') + ' spm'
-    label.append(c, i + 1 + '  ' + kind, sm)
-    $('details').append(label)
-  })
-  refresh()
-}
-function plan() {
-  const settings = Object.fromEntries(
-    (Object.keys(options) as (keyof Settings)[]).map((k) => [k, +$(k).value]),
-  ) as Settings
-  return arrange(run.laps, chosen, settings)
-}
-function refresh(reset = true) {
-  if (reset) resetMix()
-  invalidate()
-  const p = plan(),
-    bp = p.parts.map((x) => x.tempo)
-  chosen.forEach((v, i) => {
-    $('chart').children[i].setAttribute('aria-pressed', String(v))
-    ;($('details').children[i].firstChild as HTMLInputElement).checked = v
-  })
-  $('count').textContent = bp.length + ' of ' + chosen.length + ' laps selected'
-  $('total').textContent =
-    p.parts.reduce((n, x) => n + x.km, 0).toFixed(2) + ' km  ·  ' + fmt(p.sum) + ' selected'
-  $('estimate').textContent = bp.length
-    ? fmt(p.duration) +
-      ' song · ' +
-      [...new Set([Math.min(...bp), Math.max(...bp)])].join('–') +
-      ' BPM'
-    : 'Choose at least one lap'
-  $('info').textContent = p.parts.some((x) => !x.hr || !x.spm || !x.power)
-    ? 'Missing metrics use style defaults.'
-    : 'Each selected lap becomes a section.'
-  $('generate').disabled = !approved || !bp.length || p.tooLong
-  $('compose').disabled = !bp.length || p.tooLong
-  if (p.tooLong) $('info').textContent = 'Over five minutes. Select fewer laps or a faster tempo.'
-}
-$('prefs').onchange = () => {
-  if (run) refresh(!!request)
-}
-$('main').onclick = main
-$('all').onclick = () => {
-  chosen.fill(true)
-  refresh()
-}
-$('none').onclick = () => {
-  chosen.fill(false)
-  refresh()
-}
-$('compose').onclick = async () => {
-  resetMix()
-  invalidate()
-  const p = plan()
-  if (!p.parts.length || p.tooLong) return
-  if (!$('endpoint').value || !$('endpoint').checkValidity() || !$('model').value.trim()) {
-    $('mixStatus').textContent = 'Enter your API base URL and model name.'
+
+async function handleApplyTimeWindow(): Promise<void> {
+  const activeRun = state.activeRun
+  if (!activeRun?.index) return
+
+  const fromSeconds = parseMinutesSeconds(getElement('from').value)
+  const toSeconds = parseMinutesSeconds(getElement('to').value)
+  if (!(fromSeconds >= 0 && toSeconds > fromSeconds && toSeconds <= (activeRun.seconds ?? 0))) {
+    setNotice('Enter a valid range in minutes and seconds, such as 2:00 to 5:30.')
     return
   }
-  const controller = (request = new AbortController())
-  $('compose').disabled = true
-  $('mixStatus').textContent = 'Asking your model…'
+
+  const requestId = state.requestVersion
+  const applyButton = getElement('apply')
+  applyButton.disabled = true
+  setNotice('Reading COROS interval…')
+
   try {
-    const pending = suggest(
-      $('endpoint').value,
-      $('key').value,
-      $('model').value,
-      run.source === 'strava' ? null : p,
+    const laps = await localApi.fetchWindowLaps(activeRun.index, fromSeconds, toSeconds)
+    if (requestId !== state.requestVersion) return
+    activeRun.laps = laps
+    state.chosenLaps = laps.map(() => true)
+    getElement('main').disabled = true
+    getElement('date').textContent =
+      `${activeRun.date} · ${formatDuration(fromSeconds)} – ${formatDuration(toSeconds)}`
+    setNotice('')
+    drawActiveRunLaps()
+  } catch (error) {
+    if (requestId === state.requestVersion) setNotice(formatErrorMessage(error))
+  } finally {
+    applyButton.disabled = false
+  }
+}
+
+async function handleComposeAiMix(): Promise<void> {
+  if (!state.activeRun) return
+  resetMixApproval()
+  invalidateRender()
+
+  const plan = currentPlan()
+  if (!plan.parts.length || plan.tooLong) return
+
+  const endpointInput = getElement('endpoint')
+  const modelInput = getElement('model')
+  const keyInput = getElement('key')
+  const statusEl = getElement('mixStatus')
+
+  if (!endpointInput.value || !endpointInput.checkValidity() || !modelInput.value.trim()) {
+    statusEl.textContent = 'Enter your API base URL and model name.'
+    return
+  }
+
+  const controller = new AbortController()
+  state.aiAbortController = controller
+  getElement('compose').disabled = true
+  statusEl.textContent = 'Asking your model…'
+
+  try {
+    const pendingMix = suggestMix(
+      endpointInput.value,
+      keyInput.value,
+      modelInput.value,
+      state.activeRun.source === 'strava' ? null : plan,
       controller.signal,
     )
-    $('key').value = ''
-    const mix = await pending
-    if (request !== controller) return
-    for (const key of ['genre', 'energy', 'bass'] as const) $(key).value = String(mix[key])
-    approved = true
-    refresh(false)
-    $('mixStatus').textContent = 'Mix ready. Adjust your sound or generate the song.'
-  } catch (e) {
-    if (request === controller)
-      $('mixStatus').textContent =
-        e instanceof TypeError
+    keyInput.value = ''
+    const mix = await pendingMix
+    if (state.aiAbortController !== controller) return
+
+    applyAiMixSettings(mix)
+    state.mixApproved = true
+    refreshSelection(false)
+    statusEl.textContent = 'Mix ready. Adjust your sound or generate the song.'
+  } catch (error) {
+    if (state.aiAbortController === controller) {
+      statusEl.textContent =
+        error instanceof TypeError
           ? 'Cannot reach this endpoint. Check the URL and browser access (CORS).'
-          : message(e)
+          : formatErrorMessage(error)
+    }
   } finally {
-    if (request === controller) {
-      request = undefined
-      $('compose').disabled = plan().tooLong
+    if (state.aiAbortController === controller) {
+      state.aiAbortController = null
+      getElement('compose').disabled = currentPlan().tooLong
     }
   }
 }
-$('generate').onclick = () => {
-  if (!approved || job) return
-  invalidate()
-  const p = plan(),
-    worker = (job = new Worker('./music.js', { type: 'module' }))
-  $('generate').disabled = true
-  const fail = (e: unknown) => {
-    if (worker !== job) return
-    invalidate()
-    $('progress').textContent =
-      e instanceof Error ? e.message : 'Could not render. Try a shorter song.'
-    $('generate').disabled = false
-  }
-  worker.onerror = fail
-  worker.onmessage = ({ data }) => {
-    if (worker !== job) return
-    if (typeof data === 'string') {
-      $('progress').textContent = data
-      return
-    }
-    url = URL.createObjectURL(new Blob([data], { type: 'audio/wav' }))
-    $('audio').src = url
-    $('download').href = url
-    $('download').download = 'Stride.wav'
-    $('track').textContent = run.name + ' · ' + options.genre[p.genre + 1]
-    $('jump').replaceChildren()
-    p.parts.forEach((x) =>
-      $('jump').append(
-        button('Lap ' + (x.i + 1) + ' · ' + x.tempo, () => {
-          $('audio').currentTime = x.start
-          void $('audio')
-            .play()
-            .catch((error: unknown) => {
-              if (!(error instanceof DOMException && error.name === 'AbortError'))
-                msg('Playback failed. Use the audio controls to retry.')
-            })
-        }),
-      ),
-    )
-    $('player').hidden = false
-    $('generate').disabled = false
-    $('progress').textContent = 'Ready. Jump to a lap below or download the full song.'
-    worker.terminate()
-    job = null
-    $('player').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }
-  $('progress').textContent = 'Preparing instruments…'
-  worker.postMessage(p)
+
+function handleGenerateSong(): void {
+  if (!state.activeRun || !state.mixApproved || renderer.isRendering) return
+  invalidateRender()
+
+  const activeRunName = state.activeRun.name
+  const plan = currentPlan()
+  getElement('generate').disabled = true
+
+  renderer.start(plan, {
+    onProgress: (text) => {
+      getElement('progress').textContent = text
+    },
+    onComplete: (wavUrl) => {
+      showRenderedTrack(activeRunName, plan, wavUrl)
+    },
+    onError: (message) => {
+      resetPlayerUi()
+      getElement('progress').textContent = message
+      getElement('generate').disabled = false
+    },
+  })
 }
-$('upload').onclick = () => $('file').click()
-$('file').onchange = async () => {
-  const id = ++version
+
+async function handleFileImport(): Promise<void> {
+  const fileInput = getElement('file')
+  const requestId = ++state.requestVersion
   try {
-    const file = $('file').files?.[0]
+    const file = fileInput.files?.[0]
     if (!file) return
-    msg('Reading workout…')
-    const data = await importRuns(file)
-    if (id === version) show(data, 'Imported · local only')
-  } catch (e) {
-    if (id === version) msg(message(e))
+    setNotice('Reading workout…')
+    const sessions = await importRuns(file)
+    if (requestId === state.requestVersion) showRuns(sessions, 'Imported · local only')
+  } catch (error) {
+    if (requestId === state.requestVersion) setNotice(formatErrorMessage(error))
   } finally {
-    $('file').value = ''
+    fileInput.value = ''
   }
 }
-const runList = z.array(
-  z.object({
-    name: z.string(),
-    date: z.string(),
-    index: z.string(),
-    seconds: z.number().nullable(),
-    summary: z.string().optional(),
-    source: z.literal('strava').optional(),
-  }),
-)
-async function sync() {
-  const id = ++version
-  msg('Loading runs…')
-  $('sync').disabled = true
+
+async function handleSyncRuns(): Promise<void> {
+  const requestId = ++state.requestVersion
+  const syncButton = getElement('sync')
+  setNotice('Loading runs…')
+  syncButton.disabled = true
+
   try {
-    const d = runList.parse(await api('/runs?end=' + $('end').value))
-    if (id === version)
-      show(d, (d[0]?.source === 'strava' ? 'Strava' : 'Connected runs') + ' · 30-day window')
-  } catch (e) {
-    if (version === id) msg(message(e))
+    const runs = await localApi.fetchRuns(getElement('end').value)
+    if (requestId === state.requestVersion) {
+      const prefix = runs[0]?.source === 'strava' ? 'Strava' : 'Connected runs'
+      showRuns(runs, `${prefix} · 30-day window`)
+    }
+  } catch (error) {
+    if (state.requestVersion === requestId) setNotice(formatErrorMessage(error))
   } finally {
-    $('sync').disabled = false
+    syncButton.disabled = false
   }
 }
-$('sync').onclick = sync
-$('account').onclick = () => accountAction('/connect')
-$('strava').onclick = () => accountAction('/strava/connect')
-async function accountAction(path: string) {
-  $('strava').disabled = true
-  $('account').disabled = true
+
+async function handleAccountAction(authPath: '/connect' | '/strava/connect'): Promise<void> {
+  const stravaButton = getElement('strava')
+  const accountButton = getElement('account')
+  stravaButton.disabled = true
+  accountButton.disabled = true
+
   try {
-    if (connected) {
-      await api('/logout', 'POST')
+    if (state.connected) {
+      await localApi.logout()
       location.replace('/')
     } else {
-      location.assign(
-        z.object({ url: z.url({ protocol: /^https$/ }) }).parse(await api(path, 'POST')).url,
-      )
+      const redirectUrl = await localApi.startAuth(authPath)
+      location.assign(redirectUrl)
     }
-  } catch (e) {
-    msg(message(e))
-    $('strava').disabled = false
-    $('account').disabled = false
+  } catch (error) {
+    setNotice(formatErrorMessage(error))
+    stravaButton.disabled = false
+    accountButton.disabled = false
   }
 }
-const today = new Date()
-$('end').value = new Date(+today - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-show(samples, 'Sample runs')
-if (document.documentElement.hasAttribute('data-local')) {
-  $('account').hidden = false
-  api('/status')
-    .then((v) => {
-      const status = z
-        .object({
-          connected: z.boolean(),
-          stravaEnabled: z.boolean().optional(),
-          stravaConnected: z.boolean().optional(),
-        })
-        .parse(v)
-      stravaEnabled = !!status.stravaEnabled
-      $('stravaPanel').hidden = !stravaEnabled || status.connected
+
+function initializeLocalMode(): void {
+  if (!document.documentElement.hasAttribute('data-local')) return
+
+  getElement('account').hidden = false
+  void localApi
+    .fetchStatus()
+    .then((status) => {
+      state.stravaEnabled = Boolean(status.stravaEnabled)
+      getElement('stravaPanel').hidden = !state.stravaEnabled || status.connected
       if (status.connected) {
-        connected = true
-        $('account').textContent = status.stravaConnected ? 'Disconnect Strava' : 'Disconnect COROS'
-        $('range').hidden = false
-        sync()
+        state.connected = true
+        getElement('account').textContent = status.stravaConnected
+          ? 'Disconnect Strava'
+          : 'Disconnect COROS'
+        getElement('range').hidden = false
+        void handleSyncRuns()
       }
     })
-    .catch((e) => msg(message(e)))
+    .catch((error) => setNotice(formatErrorMessage(error)))
+
   if (location.search) {
-    msg('Sign-in was cancelled or incomplete. Please try again.')
+    setNotice('Sign-in was cancelled or incomplete. Please try again.')
     history.replaceState({}, '', '/')
   }
 }
+
+function bindEvents(): void {
+  getElement('restore').onclick = () => {
+    const index = state.runs.findIndex((item) => item.index === state.activeRun?.index)
+    if (index >= 0) void selectRun(index)
+  }
+  getElement('apply').onclick = () => void handleApplyTimeWindow()
+  getElement('prefs').onchange = () => {
+    if (state.activeRun) refreshSelection(Boolean(state.aiAbortController))
+  }
+  getElement('main').onclick = selectMainLaps
+  getElement('all').onclick = () => {
+    state.chosenLaps.fill(true)
+    refreshSelection()
+  }
+  getElement('none').onclick = () => {
+    state.chosenLaps.fill(false)
+    refreshSelection()
+  }
+  getElement('compose').onclick = () => void handleComposeAiMix()
+  getElement('generate').onclick = handleGenerateSong
+  getElement('upload').onclick = () => getElement('file').click()
+  getElement('file').onchange = () => void handleFileImport()
+  getElement('sync').onclick = () => void handleSyncRuns()
+  getElement('account').onclick = () => void handleAccountAction('/connect')
+  getElement('strava').onclick = () => void handleAccountAction('/strava/connect')
+}
+
+function bootstrap(): void {
+  mountSoundControls()
+  bindEvents()
+  getElement('end').value = getLocalIsoDate()
+  showRuns(SAMPLE_RUNS, 'Sample runs')
+  initializeLocalMode()
+}
+
+bootstrap()
