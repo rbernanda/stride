@@ -4,7 +4,7 @@ export const SESSION_CLEANUP_INTERVAL_MS = 60_000
 export const OAUTH_STATE_TTL_MS = 600_000
 
 export const CONTENT_SECURITY_POLICY =
-  "default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+  "default-src 'self'; script-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
 
 export interface StravaCredentials {
   client_id: string

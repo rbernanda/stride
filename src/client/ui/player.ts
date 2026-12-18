@@ -14,6 +14,16 @@ export interface RenderedTrackContext {
   peaks: Float32Array
 }
 
+interface WaveformPalette {
+  unplayed: string
+  divider: string
+  playhead: string
+  work: string
+  warmUp: string
+  recovery: string
+  coolDown: string
+}
+
 let activeContext: RenderedTrackContext | null = null
 let rafId: number | null = null
 let isScrubbing = false
@@ -21,6 +31,20 @@ let pointerHandlersBound = false
 
 export function getActiveTrackContext(): RenderedTrackContext | null {
   return activeContext
+}
+
+function readWaveformPalette(): WaveformPalette {
+  const styles = getComputedStyle(document.documentElement)
+  const read = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback
+  return {
+    unplayed: read('--wave-unplayed', 'rgba(90, 84, 76, 0.34)'),
+    divider: read('--wave-divider', 'rgba(23, 22, 20, 0.16)'),
+    playhead: read('--wave-playhead', '#b83716'),
+    work: read('--mode-work', '#e85a34'),
+    warmUp: read('--mode-warmup', '#dfa036'),
+    recovery: read('--mode-recovery', '#44b5ae'),
+    coolDown: read('--mode-cooldown', '#8c9aa8'),
+  }
 }
 
 function findPartAtTime(plan: ArrangementPlan, currentTime: number): ArrangementPart | null {
@@ -32,19 +56,19 @@ function findPartAtTime(plan: ArrangementPlan, currentTime: number): Arrangement
   return plan.parts[plan.parts.length - 1] ?? null
 }
 
-function modeBarColor(mode: number, played: boolean): string {
-  if (!played) return 'rgba(98, 64, 214, 0.28)'
+function modeBarColor(mode: number, played: boolean, palette: WaveformPalette): string {
+  if (!played) return palette.unplayed
   switch (mode) {
     case LAP_MODE.work:
-      return '#6240d6'
+      return palette.work
     case LAP_MODE.recovery:
-      return '#7c8ce0'
+      return palette.recovery
     case LAP_MODE.warmUp:
-      return '#e0915a'
+      return palette.warmUp
     case LAP_MODE.coolDown:
-      return '#52a39e'
+      return palette.coolDown
     default:
-      return '#6240d6'
+      return palette.work
   }
 }
 
@@ -52,9 +76,10 @@ function drawWaveform(currentTime: number): void {
   const ctx = activeContext
   if (!ctx) return
   const canvas = getElement('waveform')
+  const palette = readWaveformPalette()
   const dpr = Math.min(2, window.devicePixelRatio || 1)
   const cssWidth = Math.max(240, canvas.clientWidth || 600)
-  const cssHeight = 76
+  const cssHeight = 84
   const targetWidth = Math.round(cssWidth * dpr)
   const targetHeight = Math.round(cssHeight * dpr)
   if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
@@ -77,32 +102,45 @@ function drawWaveform(currentTime: number): void {
   const barWidth = Math.max(1.5, step - 1)
   const midY = cssHeight / 2
 
-  // Draw lap section dividers
-  g.strokeStyle = 'rgba(33, 29, 56, 0.14)'
+  canvas.setAttribute('aria-valuenow', String(Math.round(progress * 100)))
+
+  // Section divider lines
+  g.strokeStyle = palette.divider
   g.lineWidth = 1
   for (let i = 1; i < ctx.plan.parts.length; i++) {
     const x = (ctx.plan.parts[i].start / duration) * cssWidth
     g.beginPath()
-    g.moveTo(x, 4)
-    g.lineTo(x, cssHeight - 4)
+    g.moveTo(x, 6)
+    g.lineTo(x, cssHeight - 6)
     g.stroke()
   }
 
-  // Draw waveform bars colored by lap mode and playback progress
+  // Peak bars colored by lap mode
   for (let i = 0; i < count; i++) {
     const barTime = ((i + 0.5) / count) * duration
     const part = findPartAtTime(ctx.plan, barTime)
     const played = i / count <= progress
-    const h = Math.max(4, peaks[i] * (cssHeight - 16))
-    g.fillStyle = modeBarColor(part?.mode ?? LAP_MODE.unclassified, played)
+    const h = Math.max(4, peaks[i] * (cssHeight - 18))
+    g.fillStyle = modeBarColor(part?.mode ?? LAP_MODE.unclassified, played, palette)
     g.fillRect(i * step, midY - h / 2, barWidth, h)
   }
 
-  // Draw live playhead line
+  // Playhead indicator
   const playX = progress * cssWidth
-  g.fillStyle = '#211d38'
+  g.fillStyle = palette.playhead
   g.fillRect(Math.max(0, Math.min(cssWidth - 2, playX - 1)), 0, 2, cssHeight)
   g.restore()
+}
+
+export function redrawWaveformForTheme(): void {
+  if (!activeContext) return
+  drawWaveform(getElement('audio').currentTime || 0)
+}
+
+function syncPlayToggleButton(paused: boolean): void {
+  const playToggle = getElement('playToggle')
+  playToggle.textContent = paused ? 'Play' : 'Pause'
+  playToggle.setAttribute('aria-label', paused ? 'Play audio' : 'Pause audio')
 }
 
 function updateLiveTelemetry(): void {
@@ -113,6 +151,7 @@ function updateLiveTelemetry(): void {
   const part = findPartAtTime(ctx.plan, now)
 
   drawWaveform(now)
+  syncPlayToggleButton(audio.paused)
 
   const jumpButtons = getElement('jump').children
   const activePartIdx = part ? ctx.plan.parts.indexOf(part) : -1
@@ -133,7 +172,8 @@ function updateLiveTelemetry(): void {
   }
 
   const kind = LAP_MODE_LABELS[part.mode] || 'Lap'
-  const pace = formatPace(part.km, part.sec)
+  const rawPace = formatPace(part.km, part.sec)
+  const pace = rawPace === '—' ? '--' : rawPace
   const hrText = part.hr ? ` · ${part.hr} bpm HR` : ''
   const stateLabel = audio.paused ? 'Ready' : 'Playing'
   hud.textContent = `${stateLabel} · ${formatDuration(now)} / ${formatDuration(ctx.plan.duration)} · Lap ${part.i + 1} (${kind}) · ${part.tempo} BPM · ${pace}${hrText}`
@@ -173,6 +213,20 @@ function seekCanvasFromClientX(clientX: number): void {
   updateLiveTelemetry()
 }
 
+function togglePlayback(): void {
+  if (!activeContext) return
+  const audio = getElement('audio')
+  if (audio.paused) {
+    void audio.play().catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setNotice('Playback failed. Use the audio controls to retry.')
+      }
+    })
+  } else {
+    audio.pause()
+  }
+}
+
 function bindWaveformInteractions(): void {
   if (pointerHandlersBound) return
   pointerHandlersBound = true
@@ -193,6 +247,32 @@ function bindWaveformInteractions(): void {
   canvas.addEventListener('pointercancel', () => {
     isScrubbing = false
   })
+  canvas.addEventListener('keydown', (event) => {
+    const ctx = activeContext
+    if (!ctx) return
+    const audio = getElement('audio')
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      audio.currentTime = Math.min(ctx.plan.duration, (audio.currentTime || 0) + 5)
+      updateLiveTelemetry()
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      audio.currentTime = Math.max(0, (audio.currentTime || 0) - 5)
+      updateLiveTelemetry()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      audio.currentTime = 0
+      updateLiveTelemetry()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      audio.currentTime = ctx.plan.duration
+      updateLiveTelemetry()
+    }
+  })
+
+  getElement('playToggle').onclick = togglePlayback
+  getElement('prevLap').onclick = () => jumpRelativeLap(-1)
+  getElement('nextLap').onclick = () => jumpRelativeLap(1)
 
   const audio = getElement('audio')
   audio.addEventListener('play', startSyncLoop)
@@ -223,6 +303,7 @@ export function resetPlayerUi(): void {
   stopSyncLoop()
   activeContext = null
   setPlayingLapIndex(null)
+  syncPlayToggleButton(true)
   getElement('progress').textContent = ''
   getElement('nowPlaying').textContent = ''
   getElement('reelStatus').textContent = ''
@@ -274,7 +355,7 @@ export function showRenderedTrack(context: RenderedTrackContext): void {
   getElement('generate').disabled = false
   getElement('reelStatus').textContent = ''
   getElement('progress').textContent =
-    'Ready. Click the waveform or a lap below, download WAV, or export a Run Reel.'
+    'Ready. Scrub the waveform, jump between sections, download WAV, or export a Run Reel.'
 
   updateLiveTelemetry()
   player.scrollIntoView({ behavior: 'smooth', block: 'nearest' })

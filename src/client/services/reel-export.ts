@@ -95,52 +95,41 @@ function renderReelFrame(
   const isVertical = height > width
   const pad = Math.round(width * 0.08)
 
-  // Background gradient
-  const bg = g.createLinearGradient(0, 0, width, height)
-  bg.addColorStop(0, '#171429')
-  bg.addColorStop(0.6, '#231d42')
-  bg.addColorStop(1, '#18142b')
-  g.fillStyle = bg
+  // Matte track carbon ground
+  g.fillStyle = '#121110'
   g.fillRect(0, 0, width, height)
 
-  // Beat-reactive ambient glow
-  const glow = g.createRadialGradient(
-    width * 0.5,
-    height * 0.36,
-    20,
-    width * 0.5,
-    height * 0.36,
-    width * (0.48 + 0.14 * pulse),
-  )
-  glow.addColorStop(0, `rgba(116, 82, 232, ${0.22 + 0.2 * pulse})`)
-  glow.addColorStop(1, 'rgba(116, 82, 232, 0)')
-  g.fillStyle = glow
-  g.fillRect(0, 0, width, height)
+  // Top vermilion track-lane accent rule
+  g.fillStyle = '#E85A34'
+  g.fillRect(0, 0, width, 10)
 
   // Header branding
-  g.fillStyle = '#c8c0eb'
-  g.font = `700 ${Math.round(width * 0.028)}px -apple-system, BlinkMacSystemFont, sans-serif`
-  g.fillText('STRIDE  ·  RUN SOUNDTRACK', pad, pad + 18)
+  g.fillStyle = '#E85A34'
+  g.font = `700 ${Math.round(width * 0.026)}px 'Avenir Next', 'Helvetica Neue', sans-serif`
+  g.fillText('STRIDE  ·  RUN SOUNDTRACK', pad, pad + 20)
 
   const genreLabel = MUSIC_OPTIONS.genre.choices[plan.genre]
   const moodLabel = MUSIC_OPTIONS.mood.choices[plan.mood]
-  g.fillStyle = '#9b91c4'
-  g.font = `500 ${Math.round(width * 0.024)}px -apple-system, BlinkMacSystemFont, sans-serif`
+  g.fillStyle = '#A8A298'
+  g.font = `500 ${Math.round(width * 0.023)}px 'Avenir Next', 'Helvetica Neue', sans-serif`
   g.fillText(`${runDate}  ·  ${genreLabel} · ${moodLabel}`, pad, pad + 56)
 
   // Run title
-  g.fillStyle = '#ffffff'
-  g.font = `800 ${Math.round(width * (isVertical ? 0.068 : 0.06))}px -apple-system, BlinkMacSystemFont, sans-serif`
+  g.fillStyle = '#FAF7F0'
+  g.font = `800 ${Math.round(width * (isVertical ? 0.068 : 0.06))}px 'Avenir Next', 'Helvetica Neue', sans-serif`
   const titleText = runName.length > 26 ? `${runName.slice(0, 25)}…` : runName
   g.fillText(titleText, pad, pad + (isVertical ? 160 : 136))
 
-  // Lap bars card
+  // Lap bars stage
   const cardY = isVertical ? Math.round(height * 0.22) : Math.round(height * 0.24)
   const cardW = width - pad * 2
   const cardH = isVertical ? Math.round(height * 0.24) : Math.round(height * 0.28)
-  drawRoundedRect(g, pad, cardY, cardW, cardH, 28)
-  g.fillStyle = 'rgba(255, 255, 255, 0.06)'
+  drawRoundedRect(g, pad, cardY, cardW, cardH, 16)
+  g.fillStyle = '#1B1A18'
   g.fill()
+  g.strokeStyle = '#2F2D29'
+  g.lineWidth = 2
+  g.stroke()
 
   const innerPad = 28
   const barAreaW = cardW - innerPad * 2
@@ -158,27 +147,20 @@ function renderReelFrame(
     const h = barAreaH * hrRatio * (isActive ? 0.94 + 0.06 * pulse : 0.88)
     const y = cardY + innerPad + (barAreaH - h)
 
-    drawRoundedRect(g, x, y, barW, h, 8)
-    if (isActive) {
-      const activeGrad = g.createLinearGradient(0, y, 0, y + h)
-      activeGrad.addColorStop(0, '#ffbc83')
-      activeGrad.addColorStop(0.45, '#fc7a7b')
-      activeGrad.addColorStop(1, '#b17aff')
-      g.fillStyle = activeGrad
-    } else {
-      g.fillStyle = 'rgba(182, 173, 224, 0.34)'
-    }
+    drawRoundedRect(g, x, y, barW, h, 4)
+    g.fillStyle = isActive ? '#E85A34' : '#4A4640'
     g.fill()
   })
 
   // Active telemetry grid
   const statsY = cardY + cardH + (isVertical ? 90 : 62)
   const kind = LAP_MODE_LABELS[part.mode] || 'Lap'
+  const rawPace = formatPace(part.km, part.sec)
   const stats: readonly [string, string][] = [
     ['SECTION', `Lap ${part.i + 1} · ${kind}`],
     ['TEMPO', `${part.tempo} BPM`],
-    ['PACE', formatPace(part.km, part.sec)],
-    ['HEART RATE', part.hr ? `${part.hr} bpm` : '—'],
+    ['PACE', rawPace === '—' ? '--' : rawPace],
+    ['HEART RATE', part.hr ? `${part.hr} bpm` : '--'],
   ]
 
   const colW = cardW / 2
@@ -188,12 +170,12 @@ function renderReelFrame(
     const x = pad + col * colW
     const y = statsY + row * (isVertical ? 140 : 96)
 
-    g.fillStyle = '#9f96c7'
-    g.font = `700 ${Math.round(width * 0.021)}px -apple-system, BlinkMacSystemFont, sans-serif`
+    g.fillStyle = '#A8A298'
+    g.font = `700 ${Math.round(width * 0.021)}px ui-monospace, Menlo, monospace`
     g.fillText(label, x, y)
 
-    g.fillStyle = '#ffffff'
-    g.font = `800 ${Math.round(width * (isVertical ? 0.048 : 0.042))}px -apple-system, BlinkMacSystemFont, sans-serif`
+    g.fillStyle = '#FAF7F0'
+    g.font = `800 ${Math.round(width * (isVertical ? 0.048 : 0.042))}px 'Avenir Next', 'Helvetica Neue', sans-serif`
     g.fillText(value, x, y + (isVertical ? 54 : 44))
   })
 
@@ -211,13 +193,13 @@ function renderReelFrame(
     const h = Math.max(6, amp * waveH)
     const x = pad + i * waveStep
     const y = waveY + (waveH - h) / 2
-    g.fillStyle = played ? '#ff9f7c' : 'rgba(202, 194, 238, 0.25)'
+    g.fillStyle = played ? '#E85A34' : 'rgba(181, 175, 164, 0.28)'
     g.fillRect(x, y, Math.max(2, waveStep - 3), h)
   }
 
   // Footer timecode
-  g.fillStyle = '#b9b1dc'
-  g.font = `600 ${Math.round(width * 0.023)}px -apple-system, BlinkMacSystemFont, sans-serif`
+  g.fillStyle = '#A8A298'
+  g.font = `600 ${Math.round(width * 0.023)}px ui-monospace, Menlo, monospace`
   g.fillText(
     `${formatDuration(elapsedSec)} / ${formatDuration(clipDuration)}`,
     pad,
