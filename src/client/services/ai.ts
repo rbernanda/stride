@@ -1,10 +1,17 @@
 import { z } from 'zod'
 import type { ArrangementPlan } from '../../shared/arrangement.js'
-import { AI_MIX_KEYS, MUSIC_OPTIONS, type AiMixSettings } from '../../shared/music.js'
+import {
+  AI_MIX_KEYS,
+  AI_MIX_OPTIONAL_KEYS,
+  AI_MIX_REQUIRED_KEYS,
+  MUSIC_OPTIONS,
+  type AiMixSettings,
+} from '../../shared/music.js'
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost'])
 const LOCAL_TIMEOUT_MS = 100_000
 const REMOTE_TIMEOUT_MS = 30_000
+const MAX_NOTE_LENGTH = 140
 
 const chatCompletionResponseSchema = z.object({
   choices: z
@@ -20,11 +27,11 @@ const chatCompletionResponseSchema = z.object({
 
 export function buildMixPrompt(plan: ArrangementPlan | null): string {
   const choices = Object.fromEntries(AI_MIX_KEYS.map((key) => [key, MUSIC_OPTIONS[key].choices]))
+  const formatHint =
+    'Return only a JSON object with one exact string for genre, energy, bass, mood and key, plus an optional short note (under 120 characters). Choices: '
+
   if (!plan) {
-    return (
-      'Choose an upbeat mix for a running soundtrack. Return only a JSON object with one exact string for each key. Choices: ' +
-      JSON.stringify(choices)
-    )
+    return 'Choose an upbeat mix for a running soundtrack. ' + formatHint + JSON.stringify(choices)
   }
 
   const totalSeconds = plan.sum
@@ -36,7 +43,8 @@ export function buildMixPrompt(plan: ArrangementPlan | null): string {
   }
 
   return (
-    'Choose musical settings to suit this run. Return only a JSON object with one exact string for each key. Choices: ' +
+    'Choose musical settings to suit this run. ' +
+    formatHint +
     JSON.stringify(choices) +
     ' Run: ' +
     JSON.stringify(summary)
@@ -49,13 +57,29 @@ export function parseMix(rawContent: string): AiMixSettings {
     .trim()
     .replace(/^```(?:json)?\s*|\s*```$/g, '')
 
-  const parsed = z.record(z.string(), z.string()).parse(JSON.parse(cleaned))
+  const parsed = z.record(z.string(), z.unknown()).parse(JSON.parse(cleaned))
   const settings: AiMixSettings = { genre: 0, energy: 0, bass: 0 }
 
-  for (const key of AI_MIX_KEYS) {
-    const index = (MUSIC_OPTIONS[key].choices as readonly string[]).indexOf(parsed[key])
+  for (const key of AI_MIX_REQUIRED_KEYS) {
+    const raw = parsed[key]
+    if (typeof raw !== 'string') throw new Error('Invalid AI choice')
+    const index = (MUSIC_OPTIONS[key].choices as readonly string[]).indexOf(raw)
     if (index < 0) throw new Error('Invalid AI choice')
     settings[key] = index
+  }
+
+  for (const key of AI_MIX_OPTIONAL_KEYS) {
+    const raw = parsed[key]
+    if (raw === undefined || raw === null) continue
+    if (typeof raw !== 'string') throw new Error('Invalid AI choice')
+    const index = (MUSIC_OPTIONS[key].choices as readonly string[]).indexOf(raw)
+    if (index < 0) throw new Error('Invalid AI choice')
+    settings[key] = index
+  }
+
+  if (typeof parsed.note === 'string') {
+    const trimmed = parsed.note.replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE_LENGTH)
+    if (trimmed) settings.note = trimmed
   }
 
   return settings
@@ -89,7 +113,7 @@ export async function suggestMix(
   const promptContent =
     buildMixPrompt(plan) +
     (isLocal
-      ? '\nOutput the chosen mix using this exact JSON shape with your choices: {"genre":"House","energy":"Steady","bass":"Light"}. Use only genre, energy and bass.'
+      ? '\nOutput the chosen mix using this exact JSON shape with your choices: {"genre":"House","energy":"Steady","bass":"Light","mood":"Euphoric","key":"A minor","note":"Crisp four-on-the-floor groove for steady pacing."}.'
       : '')
 
   const response = await fetch(url, {

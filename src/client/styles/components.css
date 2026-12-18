@@ -1,3 +1,20 @@
+/* Drag-and-drop overlay */
+body.drag-over::after {
+  content: 'Drop a workout file (.fit, .tcx, .gpx, .xml, .json)';
+  position: fixed;
+  inset: 16px;
+  border: 3px dashed var(--accent-primary);
+  border-radius: var(--radius-lg);
+  background: rgba(238, 234, 255, 0.92);
+  color: var(--text-accent-dark);
+  font-size: 20px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  z-index: 99;
+  pointer-events: none;
+}
+
 /* Header & branding */
 b.logo {
   font-size: 33px;
@@ -80,6 +97,45 @@ aside details a {
   margin: 12px 0;
 }
 
+/* Workout pacer builder */
+.builder-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.builder-grid label {
+  font-size: 12px;
+  color: var(--text-label);
+  min-width: 0;
+}
+
+.builder-grid label:first-child {
+  grid-column: 1 / -1;
+}
+
+.builder-grid input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-input);
+  background: var(--bg-input);
+  cursor: text;
+}
+
+.builder-actions {
+  margin-top: 12px;
+}
+
+#buildWorkout {
+  background: var(--accent-primary);
+  color: #fff;
+  border: 0;
+}
+
 /* Status banner & cards */
 #notice {
   color: var(--text-danger);
@@ -124,6 +180,22 @@ aside details a {
   padding: 8px 11px;
 }
 
+.metric-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hero .metric-tab {
+  font-size: 12px;
+  padding: 5px 9px;
+}
+
+.hero .metric-tab[aria-pressed='true'] {
+  background: var(--accent-primary);
+  border-color: var(--accent-border);
+}
+
 #total {
   font-variant-numeric: tabular-nums;
   margin-top: 7px;
@@ -154,6 +226,7 @@ aside details a {
   font-size: 11px;
   position: relative;
   overflow: hidden;
+  transition: box-shadow 0.12s ease;
 }
 
 .bar span {
@@ -165,6 +238,14 @@ aside details a {
 
 .bar[aria-pressed='true'] span {
   background: linear-gradient(#ffbc83, #fc7a7b 40%, #b17aff);
+}
+
+.bar[data-playing='true'] {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+.bar[data-playing='true'] span {
+  filter: brightness(1.16);
 }
 
 .bar em {
@@ -234,11 +315,27 @@ aside details a {
 }
 
 /* AI & Sound settings */
+.sound-header {
+  margin-bottom: 4px;
+}
+
+#autoMix {
+  background: var(--bg-run-active);
+  border-color: var(--accent-border);
+  color: var(--text-accent-dark);
+  padding: 8px 13px;
+  font-size: 13px;
+}
+
 .settings {
   display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.settings.ai {
   grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin: 18px 0;
 }
 
 .settings label {
@@ -268,6 +365,11 @@ aside details a {
   cursor: text;
 }
 
+#aiPanel {
+  margin: 8px 0 18px;
+  padding-top: 4px;
+}
+
 #compose {
   margin-top: 12px;
   background: var(--bg-dark-btn);
@@ -276,8 +378,12 @@ aside details a {
 
 #mixStatus {
   font-size: 14px;
-  margin: 12px 0 22px;
+  margin: 8px 0 0;
   color: var(--text-accent-status);
+}
+
+#mixStatus:empty {
+  margin: 0;
 }
 
 #generate,
@@ -289,9 +395,28 @@ aside details a {
   font-weight: 700;
 }
 
-/* Rendered audio player */
+/* Rendered audio player & waveform */
 #player {
   background: var(--bg-player);
+}
+
+.now-playing {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-accent-dark);
+}
+
+.waveform {
+  display: block;
+  width: 100%;
+  height: 76px;
+  margin-top: 10px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.56);
+  cursor: pointer;
+  touch-action: none;
 }
 
 #jump {
@@ -304,6 +429,45 @@ aside details a {
 #jump button {
   font-size: 12px;
   padding: 6px 9px;
+}
+
+#jump button[aria-current='true'] {
+  background: var(--accent-primary);
+  border-color: var(--accent-border);
+  color: #fff;
+}
+
+.reel-bar {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(98, 64, 214, 0.18);
+}
+
+.inline-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-label);
+}
+
+.inline-select select {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+#reelBtn {
+  background: var(--bg-dark-btn);
+  color: #fff;
+  border: 0;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+#reelCancel,
+#compressedBtn {
+  padding: 8px 12px;
+  font-size: 13px;
 }
 
 /* Responsive breakpoints */

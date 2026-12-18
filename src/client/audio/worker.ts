@@ -1,9 +1,24 @@
-import { render, type Plan } from './render.js'
+import { renderTrack, type Plan } from './render.js'
 import { synthesizeVocalChops } from './synth.js'
 
+export interface WorkerDoneMessage {
+  type: 'done'
+  wav: ArrayBuffer
+  peaks: Float32Array
+}
+
+export interface WorkerProgressMessage {
+  type: 'progress'
+  status: string
+}
+
+export type WorkerResponse = WorkerDoneMessage | WorkerProgressMessage
+
 self.onmessage = ({ data }: MessageEvent<Plan>) => {
-  const wavBuffer = render(data, data.voice ? [] : synthesizeVocalChops(), (status) => {
-    self.postMessage(status)
+  const { wav, peaks } = renderTrack(data, data.voice ? [] : synthesizeVocalChops(), (status) => {
+    self.postMessage({ type: 'progress', status } satisfies WorkerProgressMessage)
   })
-  self.postMessage(wavBuffer, { transfer: [wavBuffer] })
+  self.postMessage({ type: 'done', wav, peaks } satisfies WorkerDoneMessage, {
+    transfer: [wav, peaks.buffer],
+  })
 }

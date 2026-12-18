@@ -1,8 +1,15 @@
 import type { ArrangementPlan } from '../../shared/arrangement.js'
+import type { WorkerResponse } from '../audio/worker.js'
+
+export interface RenderResult {
+  wavBlobUrl: string
+  wavBlob: Blob
+  peaks: Float32Array
+}
 
 export interface RenderCallbacks {
   onProgress: (message: string) => void
-  onComplete: (wavBlobUrl: string) => void
+  onComplete: (result: RenderResult) => void
   onError: (message: string) => void
 }
 
@@ -38,18 +45,19 @@ export class AudioRenderController {
       )
     }
 
-    worker.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+    worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
       if (this.activeWorker !== worker) return
-      if (typeof data === 'string') {
-        callbacks.onProgress(data)
+      if (data.type === 'progress') {
+        callbacks.onProgress(data.status)
         return
       }
 
-      const url = URL.createObjectURL(new Blob([data], { type: 'audio/wav' }))
-      this.activeBlobUrl = url
+      const wavBlob = new Blob([data.wav], { type: 'audio/wav' })
+      const wavBlobUrl = URL.createObjectURL(wavBlob)
+      this.activeBlobUrl = wavBlobUrl
       worker.terminate()
       this.activeWorker = null
-      callbacks.onComplete(url)
+      callbacks.onComplete({ wavBlobUrl, wavBlob, peaks: data.peaks })
     }
 
     callbacks.onProgress('Preparing instruments…')

@@ -4,6 +4,7 @@ test('live local Ollama mix and browser render', async ({ page }) => {
   test.setTimeout(150000)
   await page.goto('/')
   await expect(page.locator('#name')).toHaveText('Hill repeats')
+  await page.click('#aiPanel summary')
   await page.fill('#endpoint', 'http://127.0.0.1:11439/v1')
   await page.fill('#model', 'deepseek-r1:latest')
   await page.click('#compose')

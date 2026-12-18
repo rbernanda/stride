@@ -15,13 +15,14 @@ Open [127.0.0.1:4380](http://127.0.0.1:4380). Restart after editing source. Set 
 
 ## Make a song
 
-1. Select Hill repeats, another sample, or an imported workout. Main efforts selects work laps before the first cool-down. If none qualify, all laps start selected.
-2. Enter your own OpenAI-compatible API base URL, model ID and a temporary token if required. For a compatible local model server, an example base URL is `http://localhost:11434/v1`. Use the exact model ID installed on that server.
-3. Select **Create AI mix**. Review the suggested style, energy and bass. Adjust these or the tempo, length and synth chops. Select **Generate song**, jump to a lap and download `Stride.wav`. Changing the lap selection requires a new mix.
+1. Select Hill repeats, another sample, an imported workout, or design a structured interval session in **Build a workout pacer**. Main efforts selects work laps before the first cool-down. If none qualify, all laps start selected. Switch the hero chart between **Heart rate**, **Pace**, **Cadence** and **Power**.
+2. Choose **Style**, **Energy**, **Mood**, **Key**, **Tempo**, **Vocals**, **Length** and **Bass** directly, or click **Auto-mix** for an instant local mix matched to the selected laps.
+3. Optionally expand **Optional: Connect your AI for a custom mix**, enter your own OpenAI-compatible API base URL, model ID and a temporary token if required (`http://localhost:11434/v1` for a compatible local server), and select **Create AI mix**.
+4. Select **Generate song**. Scrub along the synced waveform, jump between laps (or use Space / ← / →), download a stereo WAV, encode compressed audio, or export an in-browser **Run Reel** clip (Square 1:1 or Vertical 9:16).
 
 The browser sends a POST to the base URL followed by `/chat/completions`. A provider must allow the page origin, POST, Content-Type and, for tokens, Authorization through CORS. HTTPS is required except on localhost and 127.0.0.1. Browser policies may restrict connections to local servers. A chat subscription alone does not configure an API endpoint.
 
-The model must return an assistant message containing JSON such as `{"genre":"House","energy":"Steady","bass":"Light"}`. Stride checks these choices against its menus. The worker synthesizes audio locally. Stride includes no AI credits or shared provider key. Provider billing and retention policies apply.
+The model must return an assistant message containing JSON with exact menu choices for `genre`, `energy` and `bass`, plus optional `mood`, `key` and a short `note` (for example `{"genre":"House","energy":"Steady","bass":"Light","mood":"Euphoric","key":"A minor","note":"Crisp four-on-the-floor lift."}`). Stride checks these choices against its menus. The worker synthesizes audio locally with lap-mode-aware dynamics (warm-up, work, recovery and cool-down), mood chord progressions, resonant filtering, kick-triggered sidechain ducking and stereo space. Stride includes no AI credits or shared provider key. Provider billing and retention policies apply.
 
 ## Workout sources
 
