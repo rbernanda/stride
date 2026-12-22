@@ -166,7 +166,9 @@ export function renderTrack(
   }
 
   const totalFrames = Math.ceil(SAMPLE_RATE * plan.duration)
-  const rand = createPrng()
+  const variation = Math.max(0, Math.floor(plan.variation ?? 0))
+  const rand =
+    variation > 0 ? createPrng((37_447 + Math.imul(variation, 2_654_435_761)) >>> 0) : createPrng()
   const rhythmBus: StereoCanvas = {
     left: new Float32Array(totalFrames),
     right: new Float32Array(totalFrames),
@@ -217,6 +219,7 @@ export function renderTrack(
       barStart += 4 * beatSec, barIndex++
     ) {
       const barInCycle = barIndex % 4
+      const patternCycle = (barIndex + variation) % 4
       const sectionProgress = Math.min(
         1,
         Math.max(0, (barStart - part.start) / Math.max(0.01, part.duration)),
@@ -249,7 +252,7 @@ export function renderTrack(
         playRiser(melodicBus, barStart, Math.min(sectionEnd - barStart, 4 * beatSec), 0.088)
       }
 
-      const hits = getBassKickHits(genre, barInCycle, isBreakdown, isRecovery)
+      const hits = getBassKickHits(genre, patternCycle, isBreakdown, isRecovery)
       for (const [hitIndex, hitBeat] of hits.entries()) {
         if (beatTime(hitBeat) >= sectionEnd - 0.001) break
 
@@ -414,13 +417,16 @@ export function renderTrack(
       }
 
       // Melodic lead / arp riff
-      const riffOffsets = getLeadRiffOffsets(genre, barInCycle)
+      const riffOffsets = getLeadRiffOffsets(genre, patternCycle)
+      const riffStepOffset = (variation * 3) % RIFF_CHORD_DEGREES.length
       for (const [noteIndex, noteBeat] of riffOffsets.entries()) {
         if (beatTime(noteBeat) >= sectionEnd - 0.001) continue
         if ((isBreakdown || isRecovery) && noteIndex > 1) continue
         const octaveLift = (speed > 1.18 || isWork) && noteIndex === 2 ? 12 : 0
         const midiNote =
-          chord[RIFF_CHORD_DEGREES[noteIndex % RIFF_CHORD_DEGREES.length]] + 12 + octaveLift
+          chord[RIFF_CHORD_DEGREES[(noteIndex + riffStepOffset) % RIFF_CHORD_DEGREES.length]] +
+          12 +
+          octaveLift
         const noteDur = genre === 4 ? 3 : genre === 3 ? beatSec * 0.48 : 1.05
         const noteGain = (0.095 + energyGain * 0.028) * (isCoolDown ? 0.62 : 1)
         playSynthNote(
@@ -429,7 +435,7 @@ export function renderTrack(
           midiNote,
           noteDur,
           noteGain,
-          0.38 * Math.sin(noteIndex + barIndex),
+          0.38 * Math.sin(noteIndex + barIndex + variation),
           leadTimbre,
           baseBrightness,
         )
@@ -450,13 +456,15 @@ export function renderTrack(
       // Synthesized formant vocal chops (suppressed on cool-down for a clean wind-down)
       if (!isCoolDown && voiceSamples.length) {
         const chopGainScale = isRecovery ? 0.65 : isWarmUp ? 0.75 : 1
+        const pickVoice = (baseVoice: number) =>
+          variation > 0 ? (baseVoice + variation) % voiceSamples.length : baseVoice
         if (isFirstBar || barInCycle === 0) {
           playVocalChop(
             melodicBus,
             voiceSamples,
             barStart,
             beatSec,
-            1,
+            pickVoice(1),
             pitchOffset - 4 + keyOffset,
             1,
             0.29 * chopGainScale,
@@ -467,7 +475,7 @@ export function renderTrack(
               voiceSamples,
               beatTime(0.75),
               beatSec,
-              1,
+              pickVoice(1),
               pitchOffset + 2 + keyOffset,
               0.6,
               0.22 * chopGainScale,
@@ -479,7 +487,7 @@ export function renderTrack(
             voiceSamples,
             barStart,
             beatSec,
-            3 + (partIndex % 3),
+            pickVoice(3 + (partIndex % 3)),
             pitchOffset - 2 + keyOffset,
             1,
             0.27 * chopGainScale,
@@ -493,7 +501,7 @@ export function renderTrack(
               voiceSamples,
               beatTime(2.5 + chop * 0.25),
               beatSec,
-              0,
+              pickVoice(0),
               pitchOffset + chop * 2 + keyOffset,
               0.21,
               0.19 * chopGainScale,
@@ -504,7 +512,7 @@ export function renderTrack(
             voiceSamples,
             beatTime(3.25),
             beatSec,
-            0,
+            pickVoice(0),
             pitchOffset - 3 + keyOffset,
             0.74,
             0.31 * chopGainScale,
@@ -515,7 +523,7 @@ export function renderTrack(
             voiceSamples,
             beatTime(2.75),
             beatSec,
-            2,
+            pickVoice(2),
             pitchOffset + 3 + keyOffset,
             0.9,
             0.21 * chopGainScale,

@@ -82,3 +82,18 @@ test('AI prompt omits all workout metrics when plan is null (Strava isolation)',
   assert.match(runPrompt, /"minutes":5/)
   assert.match(runPrompt, /"secondsPerKm":300/)
 })
+
+test('AI prompt includes sanitized optional vibe direction without breaking run JSON or Strava isolation', () => {
+  const plan = arrange([sampleLap], [true], settings)
+  const promptWithVibe = buildMixPrompt(plan, '  rainy   midnight\ntempo  ')
+  assert.match(promptWithVibe, /Direction: "rainy midnight tempo"\./)
+  assert.deepEqual(JSON.parse(promptWithVibe.split(' Run: ')[1]), {
+    sections: 1,
+    minutes: 5,
+    secondsPerKm: 300,
+  })
+
+  const stravaPromptWithVibe = buildMixPrompt(null, 'bright marathon finish')
+  assert.match(stravaPromptWithVibe, /Direction: "bright marathon finish"\./)
+  assert.doesNotMatch(stravaPromptWithVibe, /Run:/)
+})

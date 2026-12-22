@@ -4,6 +4,7 @@ import { MUSIC_OPTIONS } from '../../shared/music.js'
 import { LAP_MODE, LAP_MODE_LABELS } from '../../shared/workout.js'
 import { createButton, getElement, setNotice } from './dom.js'
 import { setPlayingLapIndex } from './lap-selector.js'
+import { getActiveUnit } from './units.js'
 
 export interface RenderedTrackContext {
   runName: string
@@ -137,6 +138,11 @@ export function redrawWaveformForTheme(): void {
   drawWaveform(getElement('audio').currentTime || 0)
 }
 
+export function refreshPlayerTelemetry(): void {
+  if (!activeContext) return
+  updateLiveTelemetry()
+}
+
 function syncPlayToggleButton(paused: boolean): void {
   const playToggle = getElement('playToggle')
   playToggle.textContent = paused ? 'Play' : 'Pause'
@@ -172,7 +178,7 @@ function updateLiveTelemetry(): void {
   }
 
   const kind = LAP_MODE_LABELS[part.mode] || 'Lap'
-  const rawPace = formatPace(part.km, part.sec)
+  const rawPace = formatPace(part.km, part.sec, getActiveUnit())
   const pace = rawPace === '—' ? '--' : rawPace
   const hrText = part.hr ? ` · ${part.hr} bpm HR` : ''
   const stateLabel = audio.paused ? 'Ready' : 'Playing'

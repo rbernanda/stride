@@ -1,5 +1,10 @@
 import { arrange, selectMainEfforts, type ArrangementPlan } from '../shared/arrangement.js'
-import { formatDuration, formatErrorMessage, parseMinutesSeconds } from '../shared/format.js'
+import {
+  formatDuration,
+  formatErrorMessage,
+  parseMinutesSeconds,
+  type DistanceUnit,
+} from '../shared/format.js'
 import { MUSIC_OPTIONS, suggestAutoMix } from '../shared/music.js'
 import { LAP_MODE, type Run } from '../shared/workout.js'
 import { SAMPLE_RUNS } from './data/samples.js'
@@ -11,7 +16,9 @@ import {
   exportCompressedAudio,
   exportRunReel,
   type MediaExportResult,
+  type ReelAnchor,
   type ReelFormat,
+  type ReelTheme,
 } from './services/reel-export.js'
 import { createInitialState, type ChartMetric } from './state/store.js'
 import {
@@ -26,17 +33,24 @@ import {
   renderLapVisuals,
   renderMetricTabs,
   syncLapSelectionSummary,
+  updateLapModeVisual,
 } from './ui/lap-selector.js'
 import {
   getActiveTrackContext,
   jumpRelativeLap,
   redrawWaveformForTheme,
+  refreshPlayerTelemetry,
   resetPlayerUi,
   showRenderedTrack,
 } from './ui/player.js'
 import { renderRunList, setSelectedRunIndex } from './ui/run-list.js'
 import { initThemeToggle } from './ui/theme.js'
-import { buildWorkoutFromForm, downloadWorkoutJson } from './ui/workout-builder.js'
+import { getActiveUnit, initUnitToggle } from './ui/units.js'
+import {
+  buildWorkoutFromForm,
+  downloadWorkoutJson,
+  syncBuilderPaceUnit,
+} from './ui/workout-builder.js'
 
 const AI_ENDPOINT_STORAGE_KEY = 'stride.ai.endpoint'
 const AI_MODEL_STORAGE_KEY = 'stride.ai.model'
@@ -44,6 +58,7 @@ const AI_MODEL_STORAGE_KEY = 'stride.ai.model'
 const state = createInitialState()
 const renderer = new AudioRenderController()
 let mediaExportAbort: AbortController | null = null
+let activeRunIndex = 0
 
 const localApi = createLocalApi(() => {
   state.connected = false
@@ -74,7 +89,20 @@ function invalidateRender(): void {
 
 function currentPlan(): ArrangementPlan {
   if (!state.activeRun) throw new Error('No active run selected.')
-  return arrange(state.activeRun.laps, state.chosenLaps, readSoundSettings())
+  return arrange(state.activeRun.laps, state.chosenLaps, readSoundSettings(), state.variation)
+}
+
+function syncRemixButton(): void {
+  const button = getElement('remixBtn')
+  button.textContent = state.variation > 0 ? `Remix #${state.variation + 1}` : 'Remix'
+  button.disabled = !state.activeRun || !state.chosenLaps.some(Boolean)
+}
+
+function syncMainButton(): void {
+  const mainButton = getElement('main')
+  const hasWork = Boolean(state.activeRun?.laps.some((lap) => lap[5] === LAP_MODE.work))
+  mainButton.disabled = !hasWork
+  mainButton.title = hasWork ? '' : 'No work laps tagged'
 }
 
 function refreshSelection(shouldClearMixStatus = false): void {
@@ -84,19 +112,37 @@ function refreshSelection(shouldClearMixStatus = false): void {
     getElement('mixStatus').textContent = ''
   }
   invalidateRender()
-  syncLapSelectionSummary(state.chosenLaps, currentPlan())
+  syncLapSelectionSummary(state.chosenLaps, currentPlan(), state.unit)
+  syncRemixButton()
 }
 
-function drawActiveRunLaps(shouldClearMixStatus = true): void {
+function renderActiveLapsDom(): void {
   if (!state.activeRun) return
   renderMetricTabs(state.chartMetric, (metric: ChartMetric) => {
     state.chartMetric = metric
     drawActiveRunLaps(false)
   })
-  renderLapVisuals(state.activeRun.laps, state.chartMetric, (index, explicitValue) => {
-    state.chosenLaps[index] = explicitValue ?? !state.chosenLaps[index]
-    refreshSelection(true)
-  })
+  renderLapVisuals(
+    state.activeRun.laps,
+    state.chartMetric,
+    state.unit,
+    (index, explicitValue) => {
+      state.chosenLaps[index] = explicitValue ?? !state.chosenLaps[index]
+      refreshSelection(true)
+    },
+    (index, nextMode) => {
+      if (!state.activeRun?.laps[index]) return
+      state.activeRun.laps[index][5] = nextMode
+      syncMainButton()
+      updateLapModeVisual(state.activeRun.laps, index, state.unit)
+      refreshSelection(true)
+    },
+  )
+}
+
+function drawActiveRunLaps(shouldClearMixStatus = true): void {
+  if (!state.activeRun) return
+  renderActiveLapsDom()
   refreshSelection(shouldClearMixStatus)
 }
 
@@ -115,6 +161,34 @@ function handleAutoMix(): void {
   refreshSelection(false)
 }
 
+function handleRemix(): void {
+  if (!state.activeRun || !state.chosenLaps.some(Boolean)) return
+  state.variation++
+  getElement('mixStatus').textContent =
+    `Variation #${state.variation + 1} queued — click Generate song to render.`
+  refreshSelection(false)
+}
+
+function handleUnitChange(nextUnit: DistanceUnit, previousUnit: DistanceUnit): void {
+  state.unit = nextUnit
+  syncBuilderPaceUnit(nextUnit, previousUnit)
+  renderRunList(
+    state.runs,
+    state.sourceLabel,
+    (index) => {
+      void selectRun(index)
+    },
+    state.unit,
+  )
+  if (state.runs.length) setSelectedRunIndex(activeRunIndex)
+  if (state.activeRun) {
+    renderActiveLapsDom()
+    syncLapSelectionSummary(state.chosenLaps, currentPlan(), state.unit)
+    syncRemixButton()
+    refreshPlayerTelemetry()
+  }
+}
+
 function setStageView(view: 'studio' | 'loading' | 'empty'): void {
   getElement('studio').hidden = view !== 'studio'
   getElement('loadingState').hidden = view !== 'loading'
@@ -125,14 +199,21 @@ function showRuns(runs: Run[], label: string): void {
   state.requestVersion++
   invalidateRender()
   state.runs = runs
+  state.sourceLabel = label
   state.activeRun = null
+  state.variation = 0
   cancelPendingAi()
   getElement('mixStatus').textContent = ''
   setNotice('')
 
-  renderRunList(runs, label, (index) => {
-    void selectRun(index)
-  })
+  renderRunList(
+    runs,
+    label,
+    (index) => {
+      void selectRun(index)
+    },
+    state.unit,
+  )
 
   if (runs.length) {
     setStageView('studio')
@@ -146,7 +227,9 @@ async function selectRun(index: number): Promise<void> {
   const target = state.runs[index]
   if (!target) return
 
+  activeRunIndex = index
   const requestId = ++state.requestVersion
+  state.variation = 0
   cancelPendingAi()
   getElement('mixStatus').textContent = ''
   invalidateRender()
@@ -164,8 +247,11 @@ async function selectRun(index: number): Promise<void> {
     if (state.requestVersion !== requestId) return
 
     setNotice('')
-    state.activeRun = { ...target, laps: target.laps }
-    state.chartMetric = pickDefaultChartMetric(target.laps)
+    state.activeRun = {
+      ...target,
+      laps: target.laps.map((lap) => [...lap] as typeof lap),
+    }
+    state.chartMetric = pickDefaultChartMetric(state.activeRun.laps)
 
     const runSeconds = target.seconds ?? 0
     const trimPanel = getElement('trim')
@@ -187,10 +273,7 @@ async function selectRun(index: number): Promise<void> {
     getElement('name').textContent = target.name
     setStageView('studio')
 
-    const mainButton = getElement('main')
-    mainButton.disabled = !target.laps.some((lap) => lap[5] === LAP_MODE.work)
-    mainButton.title = mainButton.disabled ? 'No work laps tagged' : ''
-
+    syncMainButton()
     selectMainLaps()
   } catch (error) {
     if (state.requestVersion === requestId) {
@@ -222,7 +305,7 @@ async function handleApplyTimeWindow(): Promise<void> {
     activeRun.laps = laps
     state.chosenLaps = laps.map(() => true)
     state.chartMetric = pickDefaultChartMetric(laps)
-    getElement('main').disabled = true
+    syncMainButton()
     getElement('date').textContent =
       `${activeRun.date} · ${formatDuration(fromSeconds)} – ${formatDuration(toSeconds)}`
     setNotice('')
@@ -245,6 +328,7 @@ async function handleComposeAiMix(): Promise<void> {
   const endpointInput = getElement('endpoint')
   const modelInput = getElement('model')
   const keyInput = getElement('aiKey')
+  const vibeInput = getElement('aiVibe')
   const statusEl = getElement('mixStatus')
 
   if (!endpointInput.value || !endpointInput.checkValidity() || !modelInput.value.trim()) {
@@ -271,6 +355,7 @@ async function handleComposeAiMix(): Promise<void> {
       modelInput.value,
       state.activeRun.source === 'strava' ? null : plan,
       controller.signal,
+      vibeInput.value,
     )
     keyInput.value = ''
     const mix = await pendingMix
@@ -347,6 +432,10 @@ async function handleExportReel(): Promise<void> {
   ) as ReelFormat
   const lengthRaw = getElement('reelLength').value
   const maxSeconds = lengthRaw === 'full' ? null : Number(lengthRaw)
+  const anchorRaw = getElement('reelAnchor').value
+  const anchor: ReelAnchor = anchorRaw === 'playhead' || anchorRaw === 'start' ? anchorRaw : 'peak'
+  const theme: ReelTheme = getElement('reelTheme').value === 'light' ? 'light' : 'dark'
+  const playheadSec = getElement('audio').currentTime || 0
 
   const controller = new AbortController()
   mediaExportAbort = controller
@@ -363,6 +452,11 @@ async function handleExportReel(): Promise<void> {
       peaks: ctx.peaks,
       format,
       maxSeconds: Number.isFinite(maxSeconds) ? maxSeconds : null,
+      anchor,
+      playheadSec,
+      theme,
+      metric: state.chartMetric,
+      unit: state.unit,
       signal: controller.signal,
       onProgress: (message) => {
         getElement('reelStatus').textContent = message
@@ -447,7 +541,7 @@ async function handleFileImport(): Promise<void> {
 function handleBuildPacerWorkout(): void {
   try {
     setNotice('')
-    const session = buildWorkoutFromForm()
+    const session = buildWorkoutFromForm(state.unit)
     showRuns([session], 'Workout pacer · local only')
     if (state.activeRun) {
       state.chosenLaps = state.activeRun.laps.map(() => true)
@@ -464,7 +558,7 @@ function handleBuildPacerWorkout(): void {
 function handleExportPacerJson(): void {
   try {
     setNotice('')
-    const session = buildWorkoutFromForm()
+    const session = buildWorkoutFromForm(state.unit)
     downloadWorkoutJson(session)
   } catch (error) {
     setNotice(formatErrorMessage(error, 'Check your workout pacer inputs.'))
@@ -627,6 +721,7 @@ function bindEvents(): void {
     refreshSelection(true)
   }
   getElement('autoMix').onclick = handleAutoMix
+  getElement('remixBtn').onclick = handleRemix
   getElement('compose').onclick = () => void handleComposeAiMix()
   getElement('generate').onclick = handleGenerateSong
   getElement('reelBtn').onclick = () => void handleExportReel()
@@ -645,6 +740,9 @@ function bindEvents(): void {
 
 function bootstrap(): void {
   initThemeToggle(() => redrawWaveformForTheme())
+  initUnitToggle((nextUnit, prevUnit) => handleUnitChange(nextUnit, prevUnit))
+  state.unit = getActiveUnit()
+  syncBuilderPaceUnit(state.unit, state.unit === 'mi' ? 'km' : undefined)
   mountSoundControls()
   restoreSavedAiFields()
   bindEvents()

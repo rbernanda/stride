@@ -15,10 +15,10 @@ Open [127.0.0.1:4380](http://127.0.0.1:4380). Restart after editing source. Set 
 
 ## Make a song
 
-1. Select Hill repeats, another sample, an imported workout, or design a structured interval session in **Build a workout pacer**. Main efforts selects work laps before the first cool-down. If none qualify, all laps start selected. Switch the hero chart between **Heart rate**, **Pace**, **Cadence** and **Power**.
-2. Choose **Style**, **Energy**, **Mood**, **Key**, **Tempo**, **Vocals**, **Length** and **Bass** directly, or click **Auto-mix** for an instant local mix matched to the selected laps.
-3. Optionally expand **Optional: Connect your AI for a custom mix**, enter your own OpenAI-compatible API base URL, model ID and a temporary token if required (`http://localhost:11434/v1` for a compatible local server), and select **Create AI mix**.
-4. Select **Generate song**. Scrub along the synced waveform, jump between laps (or use Space / ← / →), download a stereo WAV, encode compressed audio, or export an in-browser **Run Reel** clip (Square 1:1 or Vertical 9:16).
+1. Select Hill repeats, another sample, an imported workout, or design a structured interval session in **Build a workout pacer**. Main efforts selects work laps before the first cool-down. If none qualify, all laps start selected. Switch the hero chart between **Heart rate**, **Pace**, **Cadence** and **Power**, toggle **km / mi** in the top bar, and tag any lap as Warm-up, Work, Recovery or Cool-down in **Review laps and adjust selection**.
+2. Choose **Style**, **Energy**, **Mood**, **Key**, **Tempo**, **Vocals**, **Length** and **Bass** directly, click **Auto-mix** for an instant local mix matched to the selected laps, or click **Remix** to queue a fresh deterministic rhythmic and melodic variation.
+3. Optionally expand **Optional: Connect your AI for a custom mix**, enter your own OpenAI-compatible API base URL, model ID, an optional vibe/direction note, and a temporary token if required (`http://localhost:11434/v1` for a compatible local server), and select **Create AI mix**.
+4. Select **Generate song**. Scrub along the synced waveform, jump between laps (or use Space / ← / →), download a stereo WAV, encode compressed audio, or export an in-browser **Run Reel** clip (Square 1:1 or Vertical 9:16, Dark or Light style, anchored to Peak effort, Playhead, or Start).
 
 The browser sends a POST to the base URL followed by `/chat/completions`. A provider must allow the page origin, POST, Content-Type and, for tokens, Authorization through CORS. HTTPS is required except on localhost and 127.0.0.1. Browser policies may restrict connections to local servers. A chat subscription alone does not configure an API endpoint.
 
@@ -28,14 +28,14 @@ The model must return an assistant message containing JSON with exact menu choic
 
 Unzip exports before importing. The following integrations read files in the browser.
 
-| Source                                                                                                              | Input           | What becomes a section                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------- |
-| [Garmin Connect](https://support.garmin.com/en-US/?faq=W1TvTPW8JZ6LfJSfK512Q8) and compatible watches               | FIT             | Recorded laps, falling back to session summaries                                                                 |
-| [Strava](https://support.strava.com/en-us/articles/15401919-how-do-i-export-my-strava-data) and compatible services | TCX, GPX or FIT | TCX laps, timed GPX track segments or FIT laps                                                                   |
-| [Apple Health](https://support.apple.com/guide/iphone/iph5ede58c3d/ios)                                             | export.xml      | One summary per running workout with distance and duration, retaining the last 200 matched entries in file order |
-| Stride                                                                                                              | JSON            | Each valid lap row                                                                                               |
+| Source                                                                                                              | Input           | What becomes a section                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [Garmin Connect](https://support.garmin.com/en-US/?faq=W1TvTPW8JZ6LfJSfK512Q8) and compatible watches               | FIT             | Recorded laps (including intensity lap modes), falling back to session summaries                                  |
+| [Strava](https://support.strava.com/en-us/articles/15401919-how-do-i-export-my-strava-data) and compatible services | TCX, GPX or FIT | TCX laps (with Active/Resting modes), GPX track segments (auto-split per km for single-segment runs), or FIT laps |
+| [Apple Health](https://support.apple.com/guide/iphone/iph5ede58c3d/ios)                                             | export.xml      | One summary per running workout with distance and duration, retaining the last 200 matched entries in file order  |
+| Stride                                                                                                              | JSON            | Each valid lap row                                                                                                |
 
-GPX distance is estimated from coordinates and elapsed time includes pauses. Apple Health summaries and GPX imports omit heart rate, cadence and power. Missing metrics use musical defaults. File limits are 10 MB, or 1 GB for streamed Apple XML. Only import files you trust.
+GPX distance is estimated from coordinates, elapsed time includes pauses, and Garmin TrackPointExtensions (`hr`, `cad`, `power`) are averaged per split when present. Apple Health summaries omit heart rate, cadence and power. Missing metrics use musical defaults. File limits are 10 MB, or 1 GB for streamed Apple XML. Only import files you trust.
 
 Stride JSON accepts 1–200 sessions with 1–600 laps each. Rows contain kilometres, seconds, average heart rate, cadence in steps per minute, watts and mode. Modes include 0 unclassified, 2 work, 3 recovery, 4 warm-up and 5 cool-down.
 

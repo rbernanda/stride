@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { arrange, createPacerWorkout, selectMainEfforts } from '../../dist/shared/arrangement.js'
 import {
+  formatDistance,
   formatDuration,
   formatPace,
   parseMinutesSeconds,
@@ -109,7 +110,10 @@ test('duration, pace and filename helpers handle boundary values', () => {
   assert.equal(formatDuration(0), '0:00')
   assert.equal(formatDuration(65), '1:05')
   assert.equal(formatDuration(300), '5:00')
+  assert.equal(formatDistance(1.609344, 'km'), '1.61 km')
+  assert.equal(formatDistance(1.609344, 'mi'), '1.00 mi')
   assert.equal(formatPace(1, 285), '4:45 /km')
+  assert.equal(formatPace(1.609344, 480, 'mi'), '8:00 /mi')
   assert.equal(formatPace(0, 300), '—')
   assert.equal(
     slugifyFilename('Hill Repeats!', 'Hip-hop / trap', 'wav'),

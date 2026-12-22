@@ -38,6 +38,15 @@
         </div>
 
         <div class="topbar-actions">
+          <button
+            id="unitToggle"
+            type="button"
+            class="unit-toggle"
+            aria-pressed="false"
+            aria-label="Switch distance units to miles"
+          >
+            km
+          </button>
           <button id="themeToggle" type="button" class="theme-toggle" aria-pressed="false">
             <svg
               class="theme-icon theme-icon-moon"
@@ -151,7 +160,9 @@
                   max="220"
                   value="180"
               /></label>
-              <label>Work pace (/km)<input id="buildPace" value="4:30" /></label>
+              <label
+                ><span id="buildPaceLabel">Work pace (/km)</span><input id="buildPace" value="4:30"
+              /></label>
               <label>Recovery (m:ss)<input id="buildRecovery" value="1:30" /></label>
               <label>Cool-down (m:ss)<input id="buildCoolDown" value="4:00" /></label>
             </div>
@@ -246,9 +257,9 @@
               <summary>Review laps and adjust selection</summary>
               <div class="disclosure-body">
                 <p class="hint">
-                  Click any bar or tick a lap to include it. Main efforts selects work laps before
-                  the cool-down. Unclassified runs start with all laps selected. Warm-up, work,
-                  recovery, and cool-down laps shape the musical dynamics.
+                  Click any bar or tick a lap to include it, and tag any lap as Warm-up, Work,
+                  Recovery, or Cool-down to shape its musical dynamics. Main efforts selects work
+                  laps before the cool-down.
                 </p>
                 <div id="details" class="lap-table"></div>
               </div>
@@ -263,7 +274,17 @@
                   Tune style, energy, mood, and tempo, or match them directly to your selected laps.
                 </p>
               </div>
-              <button id="autoMix" type="button" class="automix-btn">Auto-mix</button>
+              <div class="console-actions">
+                <button id="autoMix" type="button" class="automix-btn">Auto-mix</button>
+                <button
+                  id="remixBtn"
+                  type="button"
+                  class="secondary-btn remix-btn"
+                  aria-label="Queue a new rhythmic and melodic variation"
+                >
+                  Remix
+                </button>
+              </div>
             </div>
 
             <p role="status" id="mixStatus" class="mix-status"></p>
@@ -298,6 +319,13 @@
                       type="password"
                       autocomplete="off"
                       placeholder="If required"
+                  /></label>
+                  <label class="ai-vibe-field"
+                    >Vibe or direction (optional)<input
+                      id="aiVibe"
+                      maxlength="120"
+                      autocomplete="off"
+                      placeholder="e.g. rainy midnight tempo, bright race kick"
                   /></label>
                 </div>
                 <p class="hint">
@@ -383,7 +411,7 @@
               <h3 class="reel-heading">Run Reel & compressed audio</h3>
               <div class="tools reel-tools">
                 <label class="inline-select"
-                  >Reel format
+                  >Format
                   <select id="reelFormat">
                     <option value="square">Square 1:1</option>
                     <option value="vertical">Vertical 9:16</option>
@@ -395,6 +423,21 @@
                     <option value="15">15s highlight</option>
                     <option value="30">30s highlight</option>
                     <option value="full">Full song</option>
+                  </select>
+                </label>
+                <label class="inline-select"
+                  >Focus
+                  <select id="reelAnchor">
+                    <option value="peak">Peak effort</option>
+                    <option value="playhead">Playhead</option>
+                    <option value="start">Start (0:00)</option>
+                  </select>
+                </label>
+                <label class="inline-select"
+                  >Style
+                  <select id="reelTheme">
+                    <option value="dark">Dark track</option>
+                    <option value="light">Light track</option>
                   </select>
                 </label>
                 <button id="reelBtn" type="button" class="ink-btn">Export Run Reel</button>

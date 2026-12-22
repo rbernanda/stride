@@ -1,3 +1,7 @@
+export type DistanceUnit = 'km' | 'mi'
+
+export const KM_PER_MILE = 1.609344
+
 export function formatDuration(seconds: number): string {
   const rounded = Math.max(0, Math.round(seconds))
   const minutes = Math.floor(rounded / 60)
@@ -5,11 +9,16 @@ export function formatDuration(seconds: number): string {
   return `${minutes}:${remainder}`
 }
 
-export function formatPace(km: number, seconds: number): string {
+export function formatDistance(km: number, unit: DistanceUnit = 'km'): string {
+  const value = unit === 'mi' ? km / KM_PER_MILE : km
+  return `${value.toFixed(2)} ${unit}`
+}
+
+export function formatPace(km: number, seconds: number, unit: DistanceUnit = 'km'): string {
   if (!(km > 0.001 && seconds > 0)) return '—'
-  const secPerKm = seconds / km
-  if (secPerKm > 3600) return '—'
-  return `${formatDuration(secPerKm)} /km`
+  const secPerUnit = unit === 'mi' ? (seconds / km) * KM_PER_MILE : seconds / km
+  if (secPerUnit > 3600) return '—'
+  return `${formatDuration(secPerUnit)} /${unit}`
 }
 
 export function slugifyFilename(base: string, suffix: string, extension: string): string {

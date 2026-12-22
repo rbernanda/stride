@@ -25,13 +25,27 @@ const chatCompletionResponseSchema = z.object({
     .min(1),
 })
 
-export function buildMixPrompt(plan: ArrangementPlan | null): string {
+const MAX_VIBE_LENGTH = 120
+
+export function sanitizeVibe(vibe?: string): string {
+  if (!vibe) return ''
+  return vibe.replace(/\s+/g, ' ').trim().slice(0, MAX_VIBE_LENGTH)
+}
+
+export function buildMixPrompt(plan: ArrangementPlan | null, vibe?: string): string {
   const choices = Object.fromEntries(AI_MIX_KEYS.map((key) => [key, MUSIC_OPTIONS[key].choices]))
+  const cleanVibe = sanitizeVibe(vibe)
+  const directionHint = cleanVibe ? `Direction: ${JSON.stringify(cleanVibe)}. ` : ''
   const formatHint =
     'Return only a JSON object with one exact string for genre, energy, bass, mood and key, plus an optional short note (under 120 characters). Choices: '
 
   if (!plan) {
-    return 'Choose an upbeat mix for a running soundtrack. ' + formatHint + JSON.stringify(choices)
+    return (
+      'Choose an upbeat mix for a running soundtrack. ' +
+      directionHint +
+      formatHint +
+      JSON.stringify(choices)
+    )
   }
 
   const totalSeconds = plan.sum
@@ -44,6 +58,7 @@ export function buildMixPrompt(plan: ArrangementPlan | null): string {
 
   return (
     'Choose musical settings to suit this run. ' +
+    directionHint +
     formatHint +
     JSON.stringify(choices) +
     ' Run: ' +
@@ -106,12 +121,13 @@ export async function suggestMix(
   model: string,
   plan: ArrangementPlan | null,
   signal: AbortSignal,
+  vibe?: string,
 ): Promise<AiMixSettings> {
   const { url, isLocal } = resolveAiEndpoint(baseUrl, model)
   const timeoutMs = isLocal ? LOCAL_TIMEOUT_MS : REMOTE_TIMEOUT_MS
 
   const promptContent =
-    buildMixPrompt(plan) +
+    buildMixPrompt(plan, vibe) +
     (isLocal
       ? '\nOutput the chosen mix using this exact JSON shape with your choices: {"genre":"House","energy":"Steady","bass":"Light","mood":"Euphoric","key":"A minor","note":"Crisp four-on-the-floor groove for steady pacing."}.'
       : '')

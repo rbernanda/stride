@@ -29,6 +29,7 @@ export interface ArrangementPlan extends Settings {
   sum: number
   duration: number
   tooLong: boolean
+  variation?: number
 }
 
 export const pacerWorkoutSpecSchema = z.object({
@@ -141,7 +142,12 @@ function computeLapTempo(hr: number | null, spm: number | null, settings: Settin
  * Converts selected workout laps and musical settings into a beat-aligned
  * arrangement timeline.
  */
-export function arrange(laps: Lap[], chosen: boolean[], settings: Settings): ArrangementPlan {
+export function arrange(
+  laps: Lap[],
+  chosen: boolean[],
+  settings: Settings,
+  variation = 0,
+): ArrangementPlan {
   const parts: ArrangementPart[] = laps
     .map(([km, sec, hr, spm, power, mode], i) => ({
       i,
@@ -178,11 +184,13 @@ export function arrange(laps: Lap[], chosen: boolean[], settings: Settings): Arr
   }
 
   const duration = cursor + OUTRO_TAIL_SECONDS
+  const normalizedVariation = Number.isFinite(variation) ? Math.max(0, Math.floor(variation)) : 0
   return {
     ...settings,
     parts,
     sum,
     duration,
     tooLong: duration > MAX_RENDER_DURATION_SECONDS,
+    variation: normalizedVariation,
   }
 }

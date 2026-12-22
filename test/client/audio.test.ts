@@ -105,3 +105,25 @@ test('all genres and vocal modes produce bit-exact deterministic WAV output', ()
     }
   }
 })
+
+test('variation seed produces deterministic, distinct remixes for the same run and settings', () => {
+  const voices = synthesizeVocalChops()
+  const basePlan = arrange([makeLap(2)], [true], { ...baseSettings, genre: 2, voice: 0 }, 0)
+  basePlan.parts[0].duration = 4
+  basePlan.duration = 6
+
+  const remix1A = arrange([makeLap(2)], [true], { ...baseSettings, genre: 2, voice: 0 }, 1)
+  remix1A.parts[0].duration = 4
+  remix1A.duration = 6
+
+  const remix1B = arrange([makeLap(2)], [true], { ...baseSettings, genre: 2, voice: 0 }, 1)
+  remix1B.parts[0].duration = 4
+  remix1B.duration = 6
+
+  const baseWav = Buffer.from(render(basePlan, voices))
+  const remixWavA = Buffer.from(render(remix1A, voices))
+  const remixWavB = Buffer.from(render(remix1B, voices))
+
+  assert.notDeepEqual(baseWav, remixWavA)
+  assert.deepEqual(remixWavA, remixWavB)
+})
