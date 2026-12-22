@@ -1,5 +1,11 @@
 import { createPacerWorkout } from '../../shared/arrangement.js'
-import { parseMinutesSeconds, slugifyFilename } from '../../shared/format.js'
+import {
+  formatDuration,
+  KM_PER_MILE,
+  parseMinutesSeconds,
+  slugifyFilename,
+  type DistanceUnit,
+} from '../../shared/format.js'
 import type { WorkoutSession } from '../../shared/workout.js'
 import { getElement, getLocalIsoDate } from './dom.js'
 
@@ -13,13 +19,25 @@ function parseSecondsInput(value: string, fieldName: string): number {
   return parsed
 }
 
-export function buildWorkoutFromForm(): WorkoutSession {
+export function syncBuilderPaceUnit(nextUnit: DistanceUnit, previousUnit?: DistanceUnit): void {
+  getElement('buildPaceLabel').textContent = `Work pace (/${nextUnit})`
+  if (!previousUnit || previousUnit === nextUnit) return
+  const paceInput = getElement('buildPace')
+  const currentSec = parseMinutesSeconds(paceInput.value.trim())
+  if (Number.isNaN(currentSec) || currentSec <= 0) return
+  const converted =
+    nextUnit === 'mi' ? Math.round(currentSec * KM_PER_MILE) : Math.round(currentSec / KM_PER_MILE)
+  paceInput.value = formatDuration(converted)
+}
+
+export function buildWorkoutFromForm(unit: DistanceUnit = 'km'): WorkoutSession {
   const name = getElement('buildName').value.trim() || 'Cadence Pacer'
   const warmUpSec = parseSecondsInput(getElement('buildWarmUp').value, 'warm-up')
   const reps = Number(getElement('buildReps').value)
   const workSec = parseSecondsInput(getElement('buildWork').value, 'work interval')
   const workCadenceSpm = Number(getElement('buildCadence').value)
-  const workPaceSecPerKm = parseSecondsInput(getElement('buildPace').value, 'target pace')
+  const rawPaceSec = parseSecondsInput(getElement('buildPace').value, 'target pace')
+  const workPaceSecPerKm = unit === 'mi' ? Math.round(rawPaceSec / KM_PER_MILE) : rawPaceSec
   const recoverySec = parseSecondsInput(getElement('buildRecovery').value, 'recovery')
   const coolDownSec = parseSecondsInput(getElement('buildCoolDown').value, 'cool-down')
 

@@ -20,6 +20,7 @@ body.drag-over::after {
 .secondary-btn,
 .ink-btn,
 .theme-toggle,
+.unit-toggle,
 .account-btn,
 .automix-btn,
 .import-btn,
@@ -49,6 +50,7 @@ body.drag-over::after {
 .secondary-btn:active:not(:disabled),
 .ink-btn:active:not(:disabled),
 .theme-toggle:active:not(:disabled),
+.unit-toggle:active:not(:disabled),
 .account-btn:active:not(:disabled),
 .automix-btn:active:not(:disabled),
 .import-btn:active:not(:disabled),
@@ -83,6 +85,7 @@ body.drag-over::after {
 
 .secondary-btn,
 .theme-toggle,
+.unit-toggle,
 #sync {
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -91,6 +94,7 @@ body.drag-over::after {
 
 .secondary-btn:hover:not(:disabled),
 .theme-toggle:hover:not(:disabled),
+.unit-toggle:hover:not(:disabled),
 #sync:hover:not(:disabled) {
   background: var(--bg-surface-hover);
   border-color: var(--border-control-hover);
@@ -159,10 +163,16 @@ button:disabled {
   flex-shrink: 0;
 }
 
-.theme-toggle {
+.theme-toggle,
+.unit-toggle {
   min-height: 40px;
   padding: 8px 12px;
   font-size: 0.8125rem;
+}
+
+.unit-toggle {
+  font-family: var(--font-mono);
+  min-width: 46px;
 }
 
 :root[data-theme='light'] .theme-icon-sun,
@@ -762,10 +772,11 @@ button:disabled {
 
 .lap {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 10px;
   min-height: 44px;
-  padding: 10px 4px;
+  padding: 8px 4px;
   border-bottom: 1px solid var(--border-hairline);
   font-size: 0.875rem;
 }
@@ -774,12 +785,14 @@ button:disabled {
   background: var(--bg-surface);
 }
 
-.lap-title {
+.lap-check {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 36px;
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .lap-index {
@@ -789,13 +802,24 @@ button:disabled {
   color: var(--text-muted);
 }
 
-.lap-mode-tag {
+.lap-mode-select {
+  min-height: 34px;
+  padding: 4px 26px 4px 8px;
   font-size: 0.75rem;
   font-weight: 600;
-  padding: 2px 7px;
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-xs);
   background: var(--bg-inset);
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  appearance: none;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 12px 12px;
+}
+
+.lap-mode-select:hover {
+  border-color: var(--border-control-hover);
 }
 
 .lap small {
@@ -824,6 +848,13 @@ button:disabled {
   gap: 12px 16px;
 }
 
+.console-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .console-subtitle {
   margin-top: 4px;
   font-size: 0.875rem;
@@ -841,6 +872,11 @@ button:disabled {
 .automix-btn:hover:not(:disabled) {
   background: var(--accent-fill);
   color: var(--text-on-accent);
+}
+
+.remix-btn {
+  min-height: 40px;
+  padding: 8px 14px;
 }
 
 .mix-status {
@@ -868,6 +904,10 @@ button:disabled {
 .settings.ai {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 12px 0;
+}
+
+.ai-vibe-field {
+  grid-column: 1 / -1;
 }
 
 .settings label {
@@ -1222,6 +1262,7 @@ button:disabled {
   }
 
   .theme-toggle,
+  .unit-toggle,
   .account-btn {
     min-height: 44px;
     padding: 8px 11px;
@@ -1229,6 +1270,7 @@ button:disabled {
 
   .metric-tab,
   .hero-btn,
+  .remix-btn,
   #jump button {
     min-height: 44px;
   }

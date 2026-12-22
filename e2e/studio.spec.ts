@@ -228,3 +228,111 @@ test('Strava API activities stay out of AI requests', async ({ page }) => {
   expect(prompt).toContain('running soundtrack')
   expect(prompt).not.toMatch(/Private|314|166|172|189|sections|minutes|secondsPerKm|Garmin/)
 })
+
+test('Tier 1 studio features: km/mi toggle, manual lap tagging, Remix variation, AI vibe, and Run Reel controls', async ({
+  page,
+}) => {
+  let capturedPrompt = ''
+  await page.route('https://ai.example/**', async (route) => {
+    capturedPrompt = route.request().postDataJSON().messages[0].content
+    await route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                genre: 'Synthwave',
+                energy: 'Steady',
+                bass: 'Balanced',
+                mood: 'Dark',
+                key: 'D minor',
+                note: 'Midnight analog pulse.',
+              }),
+            },
+          },
+        ],
+      },
+    })
+  })
+
+  await page.goto('/')
+
+  // Toggle km -> mi and verify telemetry, pacer label, and persistence across reload
+  await expect(page.locator('#unitToggle')).toHaveText('km')
+  await page.click('#unitToggle')
+  await expect(page.locator('#unitToggle')).toHaveText('mi')
+  await expect(page.locator('#total')).toContainText(' mi · ')
+  await expect(page.locator('#buildPaceLabel')).toHaveText('Work pace (/mi)')
+  await page.reload()
+  await expect(page.locator('#unitToggle')).toHaveText('mi')
+  await page.click('#unitToggle')
+  await expect(page.locator('#unitToggle')).toHaveText('km')
+
+  // Manual lap mode tagging updates chart data-mode
+  await page.click('#segments summary')
+  const firstModeSelect = page.locator('#details .lap-mode-select').first()
+  await firstModeSelect.selectOption('3') // Recovery
+  await expect(page.locator('#chart .bar').first()).toHaveAttribute('data-mode', '3')
+
+  // Remix queues deterministic variation
+  await page.click('#remixBtn')
+  await expect(page.locator('#remixBtn')).toHaveText('Remix #2')
+  await expect(page.locator('#mixStatus')).toContainText('Variation #2')
+
+  // AI vibe direction is sent without breaking run summary JSON
+  await page.click('#aiPanel summary')
+  await page.fill('#endpoint', 'https://ai.example/v1')
+  await page.fill('#model', 'vibe-model')
+  await page.fill('#aiVibe', 'rainy midnight tempo')
+  await page.click('#compose')
+  await expect(page.locator('#mixStatus')).toContainText('Midnight analog pulse.')
+  expect(capturedPrompt).toContain('Direction: "rainy midnight tempo".')
+
+  // Render and verify new Run Reel highlight focus and style selectors
+  await page.selectOption('#length', '1')
+  await page.click('#generate')
+  await expect(page.locator('#player')).toBeVisible({ timeout: 30000 })
+  await expect(page.locator('#reelAnchor')).toHaveValue('peak')
+  await expect(page.locator('#reelTheme')).toHaveValue('dark')
+  await page.selectOption('#reelAnchor', 'playhead')
+  await page.selectOption('#reelTheme', 'light')
+})
+
+test('TCX intensity tags and single-segment GPX extensions auto-split cleanly', async ({
+  page,
+}) => {
+  await page.goto('/')
+
+  // TCX with Active + Resting laps enables Main efforts
+  const tcxBuffer = Buffer.from(
+    '<TrainingCenterDatabase><Activities><Activity Sport="Running"><Id>2026-06-02T00:00:00Z</Id><Lap><TotalTimeSeconds>240</TotalTimeSeconds><DistanceMeters>1000</DistanceMeters><Intensity>Active</Intensity></Lap><Lap><TotalTimeSeconds>90</TotalTimeSeconds><DistanceMeters>250</DistanceMeters><Intensity>Resting</Intensity></Lap></Activity></Activities></TrainingCenterDatabase>',
+  )
+  await page.setInputFiles('#file', {
+    name: 'intervals.tcx',
+    mimeType: 'application/xml',
+    buffer: tcxBuffer,
+  })
+  await expect(page.locator('#main')).toBeEnabled()
+  await expect(page.locator('#count')).toContainText('1 of 2 laps selected')
+
+  // Single-segment 2.5 km GPX with TrackPointExtension HR/cadence splits into 3 laps
+  const gpxBuffer = Buffer.from(
+    `<gpx xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"><trk><name>City Tempo</name><time>2026-06-03T06:00:00Z</time><trkseg>
+      <trkpt lat="0" lon="0"><time>2026-06-03T06:00:00Z</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>152</gpxtpx:hr><gpxtpx:cad>88</gpxtpx:cad></gpxtpx:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="0" lon="0.005"><time>2026-06-03T06:02:30Z</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>160</gpxtpx:hr><gpxtpx:cad>90</gpxtpx:cad></gpxtpx:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="0" lon="0.010"><time>2026-06-03T06:05:00Z</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>166</gpxtpx:hr><gpxtpx:cad>91</gpxtpx:cad></gpxtpx:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="0" lon="0.015"><time>2026-06-03T06:07:30Z</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>172</gpxtpx:hr><gpxtpx:cad>92</gpxtpx:cad></gpxtpx:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="0" lon="0.020"><time>2026-06-03T06:10:00Z</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>176</gpxtpx:hr><gpxtpx:cad>93</gpxtpx:cad></gpxtpx:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="0" lon="0.023"><time>2026-06-03T06:11:30Z</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>178</gpxtpx:hr><gpxtpx:cad>94</gpxtpx:cad></gpxtpx:TrackPointExtension></extensions></trkpt>
+    </trkseg></trk></gpx>`,
+  )
+  await page.setInputFiles('#file', {
+    name: 'tempo.gpx',
+    mimeType: 'application/gpx+xml',
+    buffer: gpxBuffer,
+  })
+  await expect(page.locator('#name')).toHaveText('City Tempo')
+  await expect(page.locator('#count')).toContainText('3 of 3 laps selected')
+  await expect(page.locator('#chart')).toHaveAttribute('aria-label', 'Laps by heart rate')
+})

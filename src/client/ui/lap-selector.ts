@@ -1,5 +1,10 @@
 import type { ArrangementPlan } from '../../shared/arrangement.js'
-import { formatDuration, formatPace } from '../../shared/format.js'
+import {
+  formatDistance,
+  formatDuration,
+  formatPace,
+  type DistanceUnit,
+} from '../../shared/format.js'
 import { LAP_MODE, LAP_MODE_LABELS, type Lap } from '../../shared/workout.js'
 import type { ChartMetric } from '../state/store.js'
 import { createButton, createElement, getElement } from './dom.js'
@@ -19,6 +24,14 @@ const LEGEND_ITEMS: readonly { mode: number; label: string; colorVar: string }[]
   { mode: LAP_MODE.recovery, label: 'Recovery', colorVar: 'var(--mode-recovery)' },
   { mode: LAP_MODE.coolDown, label: 'Cool-down', colorVar: 'var(--mode-cooldown)' },
   { mode: LAP_MODE.unclassified, label: 'Lap', colorVar: 'var(--mode-work)' },
+]
+
+const LAP_MODE_OPTIONS: readonly { value: number; label: string }[] = [
+  { value: LAP_MODE.warmUp, label: 'Warm-up' },
+  { value: LAP_MODE.work, label: 'Work' },
+  { value: LAP_MODE.recovery, label: 'Recovery' },
+  { value: LAP_MODE.coolDown, label: 'Cool-down' },
+  { value: LAP_MODE.unclassified, label: 'Lap' },
 ]
 
 export function pickDefaultChartMetric(laps: Lap[]): ChartMetric {
@@ -46,23 +59,23 @@ function computeBarPercent(lap: Lap, metric: ChartMetric): number {
   }
 }
 
-function displayPace(km: number, seconds: number): string {
-  const formatted = formatPace(km, seconds)
+function displayPace(km: number, seconds: number, unit: DistanceUnit): string {
+  const formatted = formatPace(km, seconds, unit)
   return formatted === '—' ? '--' : formatted
 }
 
-function formatLapReadout(lap: Lap, index: number): string {
+function formatLapReadout(lap: Lap, index: number, unit: DistanceUnit): string {
   const [km, seconds, hr, spm, power, mode] = lap
   const kind = LAP_MODE_LABELS[mode] || 'Lap'
-  const pace = displayPace(km, seconds)
+  const pace = displayPace(km, seconds, unit)
   const hrText = hr ? `${hr} bpm` : '-- bpm'
   const spmText = spm ? `${spm} spm` : '-- spm'
   const powerText = power ? ` · ${power} W` : ''
   const num = String(index + 1).padStart(2, '0')
-  return `Lap ${num} · ${kind} · ${km.toFixed(2)} km · ${formatDuration(seconds)} · ${pace} · ${hrText} · ${spmText}${powerText}`
+  return `Lap ${num} · ${kind} · ${formatDistance(km, unit)} · ${formatDuration(seconds)} · ${pace} · ${hrText} · ${spmText}${powerText}`
 }
 
-function renderModeLegend(laps: Lap[]): void {
+export function renderModeLegend(laps: Lap[]): void {
   const legend = getElement('modeLegend')
   legend.replaceChildren()
   const presentModes = new Set(laps.map((lap) => lap[5]))
@@ -100,10 +113,25 @@ export function renderMetricTabs(
   }
 }
 
+export function updateLapModeVisual(laps: Lap[], index: number, unit: DistanceUnit): void {
+  const lap = laps[index]
+  if (!lap) return
+  const readout = formatLapReadout(lap, index, unit)
+  const bar = getElement('chart').children[index] as HTMLButtonElement | undefined
+  if (bar) {
+    bar.dataset.mode = String(lap[5])
+    bar.title = readout
+    bar.setAttribute('aria-label', readout)
+  }
+  renderModeLegend(laps)
+}
+
 export function renderLapVisuals(
   laps: Lap[],
   metric: ChartMetric,
+  unit: DistanceUnit,
   onToggleLap: (index: number, nextValue?: boolean) => void,
+  onChangeLapMode: (index: number, nextMode: number) => void,
 ): void {
   const chart = getElement('chart')
   const details = getElement('details')
@@ -116,9 +144,9 @@ export function renderLapVisuals(
 
   laps.forEach((lap, index) => {
     const [km, seconds, hr, spm, power, mode] = lap
-    const kind = LAP_MODE_LABELS[mode] || 'Lap'
-    const pace = displayPace(km, seconds)
-    const readout = formatLapReadout(lap, index)
+    const pace = displayPace(km, seconds, unit)
+    const readout = formatLapReadout(lap, index, unit)
+    const num = String(index + 1).padStart(2, '0')
 
     const bar = createButton('', () => onToggleLap(index))
     const fill = createElement('span')
@@ -126,39 +154,51 @@ export function renderLapVisuals(
     bar.className = 'bar'
     bar.dataset.mode = String(mode)
     fill.style.height = `${computeBarPercent(lap, metric)}%`
-    numberTag.textContent = String(index + 1).padStart(2, '0')
+    numberTag.textContent = num
     bar.append(fill, numberTag)
     bar.title = readout
     bar.setAttribute('aria-label', readout)
-    bar.addEventListener('mouseenter', () => setLapInspectorText(readout))
-    bar.addEventListener('focus', () => setLapInspectorText(readout))
+    bar.addEventListener('mouseenter', () =>
+      setLapInspectorText(formatLapReadout(laps[index], index, unit)),
+    )
+    bar.addEventListener('focus', () =>
+      setLapInspectorText(formatLapReadout(laps[index], index, unit)),
+    )
     bar.addEventListener('mouseleave', () => setLapInspectorText())
     bar.addEventListener('blur', () => setLapInspectorText())
     chart.append(bar)
 
-    const label = createElement('label')
+    const row = createElement('div')
+    const checkLabel = createElement('label')
     const checkbox = createElement('input')
-    const titleWrap = createElement('span')
     const indexTag = createElement('span')
-    const modeTag = createElement('span')
+    const modeSelect = createElement('select')
     const summary = createElement('small')
 
-    label.className = 'lap'
+    row.className = 'lap'
+    checkLabel.className = 'lap-check'
     checkbox.type = 'checkbox'
+    checkbox.setAttribute('aria-label', `Include lap ${num}`)
     checkbox.onchange = () => onToggleLap(index, checkbox.checked)
 
-    titleWrap.className = 'lap-title'
     indexTag.className = 'lap-index'
-    indexTag.textContent = String(index + 1).padStart(2, '0')
-    modeTag.className = 'lap-mode-tag'
-    modeTag.textContent = kind
-    titleWrap.append(indexTag, modeTag)
+    indexTag.textContent = num
+    checkLabel.append(checkbox, indexTag)
+
+    modeSelect.className = 'lap-mode-select'
+    modeSelect.setAttribute('aria-label', `Lap ${num} mode`)
+    const knownMode = LAP_MODE_OPTIONS.some((opt) => opt.value === mode)
+    for (const option of LAP_MODE_OPTIONS) {
+      modeSelect.add(new Option(option.label, String(option.value)))
+    }
+    modeSelect.value = String(knownMode ? mode : LAP_MODE.unclassified)
+    modeSelect.onchange = () => onChangeLapMode(index, Number(modeSelect.value))
 
     const hrText = hr ? `${hr} bpm` : '-- bpm'
     const spmText = spm ? `${spm} spm` : '-- spm'
-    summary.textContent = `${km.toFixed(2)} km · ${formatDuration(seconds)} · ${pace} · ${hrText} · ${spmText}${power ? ` · ${power} W` : ''}`
-    label.append(checkbox, titleWrap, summary)
-    details.append(label)
+    summary.textContent = `${formatDistance(km, unit)} · ${formatDuration(seconds)} · ${pace} · ${hrText} · ${spmText}${power ? ` · ${power} W` : ''}`
+    row.append(checkLabel, modeSelect, summary)
+    details.append(row)
   })
 }
 
@@ -173,7 +213,11 @@ export function setPlayingLapIndex(lapIndex: number | null): void {
   }
 }
 
-export function syncLapSelectionSummary(chosenLaps: boolean[], plan: ArrangementPlan): void {
+export function syncLapSelectionSummary(
+  chosenLaps: boolean[],
+  plan: ArrangementPlan,
+  unit: DistanceUnit = 'km',
+): void {
   const chartChildren = getElement('chart').children
   const detailChildren = getElement('details').children
 
@@ -189,7 +233,7 @@ export function syncLapSelectionSummary(chosenLaps: boolean[], plan: Arrangement
 
   getElement('count').textContent = `${tempos.length} of ${chosenLaps.length} laps selected`
   getElement('total').textContent =
-    `${totalKm.toFixed(2)} km · ${formatDuration(plan.sum)} selected`
+    `${formatDistance(totalKm, unit)} · ${formatDuration(plan.sum)} selected`
   getElement('estimate').textContent = tempos.length
     ? `${formatDuration(plan.duration)} song · ${[...new Set([Math.min(...tempos), Math.max(...tempos)])].join('-')} BPM`
     : 'Choose at least one lap'

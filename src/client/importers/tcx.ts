@@ -1,6 +1,17 @@
 import { LAP_MODE } from '../../shared/workout.js'
 import { extractIsoDate, getElementsByTag, readTagText } from './xml.js'
 
+export function mapTcxIntensityToLapMode(intensity: string | undefined): number {
+  const normalized = intensity?.trim().toLowerCase()
+  if (normalized === 'active') return LAP_MODE.work
+  if (normalized === 'resting' || normalized === 'rest' || normalized === 'recovery') {
+    return LAP_MODE.recovery
+  }
+  if (normalized === 'warmup' || normalized === 'warm-up') return LAP_MODE.warmUp
+  if (normalized === 'cooldown' || normalized === 'cool-down') return LAP_MODE.coolDown
+  return LAP_MODE.unclassified
+}
+
 export function parseTcx(doc: Document) {
   return getElementsByTag(doc, 'Activity').map((activity) => {
     const laps = getElementsByTag(activity, 'Lap')
@@ -18,7 +29,7 @@ export function parseTcx(doc: Document) {
           hrElement ? Number(readTagText(hrElement, 'Value')) : null,
           cadenceStrides ? cadenceStrides * 2 : null,
           Number(readTagText(lap, 'AvgWatts')) || null,
-          LAP_MODE.unclassified,
+          mapTcxIntensityToLapMode(readTagText(lap, 'Intensity')),
         ]
       }),
     }

@@ -9,6 +9,8 @@ type ElementMap = {
   builderPanel: HTMLDetailsElement
   reelFormat: HTMLSelectElement
   reelLength: HTMLSelectElement
+  reelAnchor: HTMLSelectElement
+  reelTheme: HTMLSelectElement
 } & Record<
   | 'file'
   | 'end'
@@ -17,6 +19,7 @@ type ElementMap = {
   | 'endpoint'
   | 'aiKey'
   | 'model'
+  | 'aiVibe'
   | 'buildName'
   | 'buildWarmUp'
   | 'buildReps'
@@ -36,12 +39,14 @@ type ElementMap = {
     | 'sync'
     | 'compose'
     | 'autoMix'
+    | 'remixBtn'
     | 'buildWorkout'
     | 'exportWorkoutJson'
     | 'reelBtn'
     | 'reelCancel'
     | 'compressedBtn'
     | 'themeToggle'
+    | 'unitToggle'
     | 'loadSamples'
     | 'emptyUpload'
     | 'playToggle'
